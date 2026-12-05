@@ -1,7 +1,7 @@
 // Orchestrates: seeds -> Voronoi partition -> repair -> knobs -> uniqueness proof -> final pieces -> lock rule.
 import type { Project } from '../../model';
 import type { Pt, Shape } from '../types';
-import { cleanShapes, difference, intersect, rect, shapeArea, shapesBBox, union, centroid } from '../clip';
+import { cleanShapes, difference, intersect, rect, ringArea, shapeArea, shapesBBox, union, centroid } from '../clip';
 import { Rng } from '../rng';
 import type { Silhouette } from '../layout';
 import { makeSeeds, voronoiCells } from './seeds';
@@ -265,14 +265,26 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   // ---- final pieces ----
   progress('Building pieces', 0.95);
   const pieces: Shape[] = raw.map((r, i) => {
-    const own = knobs.filter((k): k is Knob => !!k && k.owner === i).map((k) => ({ outer: k.region, holes: [] }));
-    const inc = knobs.filter((k): k is Knob => !!k && k.receiver === i).map((k) => ({ outer: k.region, holes: [] }));
+    // each knob plus a thin bridge back into its owner, so the union never splits on a micron gap
+    // Rings are normalised to positive orientation: Clipper's non-zero rule would cancel overlaps of opposite winding.
+    const own = knobs.filter((k): k is Knob => !!k && k.owner === i).flatMap((k) => [ccw(k.region), ccw(knobBridge(k))]);
+    const inc = knobs.filter((k): k is Knob => !!k && k.receiver === i).map((k) => ccw(k.region));
     let s = own.length ? union([r], own) : [r];
     if (inc.length) s = difference(s, inc);
     s = cleanShapes(s).filter((q) => shapeArea(q) > 0.05);
-    if (s.length !== 1) warnings.push(`Piece ${i + 1} came out in ${s.length} parts.`);
+    if (s.length !== 1) errors.push(`Piece ${i + 1} came out in ${s.length} parts.`);
     return s.sort((x, y) => shapeArea(y) - shapeArea(x))[0] ?? r;
   });
+
+  // Merges grow pieces; say so when the result is far coarser than the size the user asked for.
+  const target = sil.regions.reduce((n, r) => {
+    const size = p.names[r.name]?.pieceSize ?? 25;
+    return n + r.shapes.reduce((a, q) => a + shapeArea(q), 0) / (size * size);
+  }, 0);
+  if (pieces.length < 0.5 * target)
+    warnings.push(
+      `Only ${pieces.length} pieces (the piece size asks for about ${Math.round(target)}): the strokes are too thin for unique locking knobs at this size, so pieces were merged. Make the puzzle larger, use a bolder font, or lower min neck / min wall.`,
+    );
 
   const lock = lockRule(adj, knobs, raw.length, softJoint);
   if (!lock.ok) errors.push(`Lock rule failed for ${lock.unlocked.length + lock.weak.length} piece(s).`);
@@ -292,6 +304,31 @@ function unresolved(r: { knobs: (Knob | null)[]; failed: Joint[] }, adj: Adjacen
   if (!r.failed.length) return [];
   if (r.failed.some((j) => j.length >= softJoint)) return r.failed;
   return lockRule(adj, r.knobs, n, softJoint).ok ? [] : r.failed;
+}
+
+export const ccw = (r: Pt[]): Shape => ({ outer: ringArea(r) < 0 ? [...r].reverse() : r, holes: [] });
+
+/**
+ * A small patch straddling the middle of the knob's base chord (±0.4 mm across, 80% of the neck
+ * wide). It overlaps both the knob and the owner by real area, so the union never relies on
+ * exactly shared edges (which Clipper may leave as two touching polygons).
+ */
+export function knobBridge(k: Knob): Pt[] {
+  const P0 = k.outline[0],
+    P1 = k.outline[k.outline.length - 1];
+  const len = Math.hypot(P1.x - P0.x, P1.y - P0.y) || 1;
+  const ux = (P1.x - P0.x) / len,
+    uy = (P1.y - P0.y) / len;
+  const cx = (P0.x + P1.x) / 2,
+    cy = (P0.y + P1.y) / 2;
+  const a = 0.4 * k.params.neck,
+    d = 0.4;
+  return [
+    { x: cx - ux * a - uy * d, y: cy - uy * a + ux * d },
+    { x: cx + ux * a - uy * d, y: cy + uy * a + ux * d },
+    { x: cx + ux * a + uy * d, y: cy + uy * a - ux * d },
+    { x: cx - ux * a + uy * d, y: cy - uy * a - ux * d },
+  ];
 }
 
 /** Joints shorter than this are incidental straight contacts: no knob, no locking role. */

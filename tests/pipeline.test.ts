@@ -20,6 +20,7 @@ describe('pipeline', () => {
       for (const f of exportFiles(d, p)) writeFileSync(`${OUT}/${f.name}`, f.data);
     }
     expect(d.pieces.length).toBeGreaterThan(5);
+    expect(d.errors).toEqual([]);
     expect(d.pieceResult.proof.ok).toBe(true);
     expect(d.pieceResult.lock.ok).toBe(true);
   });
