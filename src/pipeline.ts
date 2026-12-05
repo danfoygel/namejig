@@ -1,0 +1,300 @@
+// End-to-end design pipeline (pure apart from font fetching). Runs in a Web Worker; also used by tests.
+import type { Arrangement, Project } from './model';
+import type { Pt, Shape } from './geom/types';
+import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/text';
+import { arrange, NOMINAL_EM, sizeAndPlace, type Silhouette } from './geom/layout';
+import { buildFrame, type FrameGeom, type Part } from './geom/frame';
+import { makePieces, rawPartition, type PieceResult, type Progress } from './geom/piecing';
+import { colorPieces } from './geom/color';
+import { nest, applyPlacement, type NestResult } from './geom/nest';
+import { offset, shapesBBox, translateShapes } from './geom/clip';
+import { svgDocument, type SvgItem } from './geom/svg';
+import { couponSvg } from './geom/coupon';
+
+export const ARRANGEMENTS: Arrangement[] = ['center', 'left', 'right', 'stagger', 'cascade'];
+export const ALGORITHMS = ['stroke', 'letter', 'voronoi', 'grid'] as const;
+
+export interface PieceView {
+  shape: Shape;
+  color: string; // stock id
+  name: number;
+}
+
+export interface Design {
+  W: number;
+  H: number;
+  sil: Silhouette;
+  arrangementThumbs: { kind: Arrangement; shapes: Shape[] }[];
+  algorithmThumbs: { alg: string; pieces: Shape[] }[];
+  frame: FrameGeom;
+  pieces: PieceView[];
+  knobs: { region: Pt[]; owner: number }[];
+  pieceKey: string;
+  pieceResult: Omit<PieceResult, 'raw' | 'pieces' | 'knobs' | 'adj' | 'joints'> & { jointCount: number };
+  colorConflicts: [number, number][];
+  nests: { stockId: string; result: NestResult }[];
+  partIndex: Record<string, Part>;
+  warnings: string[];
+  errors: string[];
+  coverSize: { w: number; h: number };
+}
+
+const memo = new Map<string, unknown>();
+function cached<T>(key: string, f: () => T): T {
+  if (memo.has(key)) return memo.get(key) as T;
+  const v = f();
+  memo.set(key, v);
+  if (memo.size > 60) memo.delete(memo.keys().next().value!);
+  return v;
+}
+
+export async function getFont(p: Project): Promise<LoadedFont> {
+  const text = p.names.map((n) => n.text).join('') + p.engrave.map((e) => e.text).join('');
+  return loadFont({ id: p.font.id, weight: p.font.weight }, text, p.font.ext);
+}
+
+function layouts(font: LoadedFont, p: Project): TextLayout[] {
+  return p.names.filter((n) => n.text.trim()).map((n) => cached(`lay|${p.font.id}|${p.font.weight}|${p.tracking}|${p.piecing.minNeck}|${n.text}|${!!font.ext}`, () => layoutText(font, n.text.trim(), NOMINAL_EM, p.tracking, Math.max(3.5, p.piecing.minNeck * 1.2))));
+}
+
+export function silhouetteFor(font: LoadedFont, p: Project, kind: Arrangement = p.arrangement): Silhouette {
+  const ls = layouts(font, p);
+  const key = `sil|${p.font.id}|${p.font.weight}|${p.tracking}|${p.names.map((n) => n.text).join('/')}|${kind}|${p.lineOverlap}|${JSON.stringify(p.sizing)}|${JSON.stringify(p.margins)}|${JSON.stringify(p.frame.holes)}|${p.piecing.minNeck}`;
+  return cached(key, () => {
+    const placed = arrange(ls, kind, p.lineOverlap, p.piecing.minNeck * 0.8);
+    const sil = sizeAndPlace(p, placed, ls[0]?.capHeight ?? 70);
+    const missing = [...new Set(ls.flatMap((l) => l.missing))];
+    if (missing.length) sil.warnings.push(`The font has no glyph for: ${missing.join(' ')}`);
+    return sil;
+  });
+}
+
+function engraveShapes(font: LoadedFont, p: Project, W: number, H: number): Shape[] {
+  const out: Shape[] = [];
+  const groups = { bottom: p.engrave.filter((e) => e.text.trim() && e.where === 'bottom'), top: p.engrave.filter((e) => e.text.trim() && e.where === 'top') };
+  for (const where of ['bottom', 'top'] as const) {
+    const lines = groups[where];
+    if (!lines.length) continue;
+    const laid = lines.map((e) => {
+      const capNom = layoutText(font, 'H', NOMINAL_EM, 0).capHeight;
+      const size = (NOMINAL_EM * e.size) / capNom;
+      const l = layoutText(font, e.text, size, 0.02);
+      return { l, cap: e.size };
+    });
+    const gap = 0.5;
+    const total = laid.reduce((t, x) => t + x.cap, 0) + gap * laid[0].cap * (laid.length - 1);
+    const band = where === 'bottom' ? [H - p.margins.bottom, H] : [0, p.margins.top];
+    let y = (band[0] + band[1]) / 2 - total / 2;
+    for (const { l, cap } of laid) {
+      y += cap;
+      const bb = shapesBBox(l.shapes);
+      const dx = W / 2 - (bb.minX + bb.maxX) / 2;
+      out.push(...translateShapes(l.shapes, dx, y));
+      y += gap * cap;
+    }
+  }
+  return out;
+}
+
+export async function computeDesign(p: Project, progress: Progress = () => {}): Promise<Design> {
+  const font = await getFont(p);
+  const warnings: string[] = [];
+  const errors: string[] = [];
+  if (!p.names.some((n) => n.text.trim())) throw new Error('Enter at least one name.');
+  const sil = silhouetteFor(font, p);
+  warnings.push(...sil.warnings);
+
+  const multi = p.names.filter((n) => n.text.trim()).length > 1;
+  const arrangementThumbs = multi
+    ? ARRANGEMENTS.map((kind) => ({ kind, shapes: silhouetteFor(font, p, kind).shapes }))
+    : [];
+
+  const pieceKey = JSON.stringify([
+    sil.shapes.length,
+    sil.W,
+    sil.H,
+    shapesBBox(sil.shapes),
+    p.names,
+    p.font,
+    p.tracking,
+    p.arrangement,
+    p.lineOverlap,
+    p.piecing,
+    p.proof,
+    p.sizing,
+    p.margins,
+  ]);
+  const algorithmThumbs = ALGORITHMS.map((alg) => ({
+    alg,
+    pieces: cached(`thumb|${alg}|${pieceKey}`, () => rawPartition(sil, p, p.piecing.seed, alg).raw),
+  }));
+  const pr = cached(`pieces|${pieceKey}`, () => makePieces(sil, p, progress));
+  errors.push(...pr.errors);
+  warnings.push(...pr.warnings);
+
+  // colours
+  const palette = p.materials.stock.filter((s) => s.forPieces).map((s) => s.id);
+  if (!palette.length) errors.push('No stock sheet is marked "for pieces".');
+  const overrides = p.colors.overrideKey === hash(pieceKey) ? p.colors.overrides : {};
+  const edges = pr.joints.map((j) => [j.a, j.b] as [number, number]);
+  const col = colorPieces(pr.pieces.length, edges, palette, p.colors.seed, overrides);
+  if (col.conflicts.length) warnings.push(`${col.conflicts.length} pair(s) of neighbouring pieces share a colour.`);
+
+  const engrave = engraveShapes(font, p, sil.W, sil.H);
+  const frame = buildFrame(p, sil.W, sil.H, sil.shapes, engrave);
+  const parts: Part[] = [...frame.parts];
+  pr.pieces.forEach((s, i) => {
+    parts.push({
+      id: `P${i + 1}`,
+      label: `Piece ${i + 1}`,
+      role: 'piece',
+      piece: i,
+      region: offset([s], -p.fit.pieceGap / 2),
+      scores: [],
+      engrave: [],
+    });
+  });
+
+  // thickness checks
+  const stock = (id: string) => p.materials.stock.find((s) => s.id === id);
+  const th = (id: string) => stock(id)?.thickness ?? NaN;
+  const a = p.materials.assign;
+  const pieceTh = Math.max(...palette.map(th));
+  if (th(a.s3b) + 1e-9 < Math.max(th(a.L2), pieceTh))
+    warnings.push(`3b strips (${th(a.s3b)} mm) are thinner than L2/pieces (${Math.max(th(a.L2), pieceTh)} mm): the cover will bind.`);
+  if (pieceTh > th(a.L2) + 0.05) warnings.push(`Piece sheets (${pieceTh} mm) are thicker than L2 (${th(a.L2)} mm): pieces stand proud.`);
+  if (th(a.s3c) + 0.05 < th(a.L1)) warnings.push(`3c strips (${th(a.s3c)} mm) are thinner than L1 (${th(a.L1)} mm): the lip won't seat.`);
+  for (const role of ['L1', 'L2', 'L3', 's3b', 's3c'] as const) if (!stock(a[role])) errors.push(`No stock assigned for ${role}.`);
+
+  // nesting per stock
+  const nests = cached(`nest|${pieceKey}|${JSON.stringify([col.colors, p.fit, p.materials, p.frame, p.engrave, sil.W, sil.H])}`, () => {
+    const byStock = new Map<string, Part[]>();
+    for (const part of parts) {
+      const sid = part.role === 'piece' ? col.colors[part.piece!] : a[part.role as keyof typeof a];
+      if (!sid) continue;
+      if (!byStock.has(sid)) byStock.set(sid, []);
+      byStock.get(sid)!.push(part);
+    }
+    const out: { stockId: string; result: NestResult }[] = [];
+    for (const [sid, ps] of byStock) {
+      const s = stock(sid);
+      if (!s) continue;
+      const bed = p.materials.bed;
+      const w = Math.min(s.w, Math.max(bed.w, bed.h)),
+        h = Math.min(s.h, Math.max(bed.w, bed.h));
+      const items = ps.map((part) => ({
+        id: part.id,
+        shape: offset(part.region, p.fit.kerf / 2),
+        rotations: part.role === 'piece' ? [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330] : [0, 90],
+      }));
+      out.push({ stockId: sid, result: nest(items, [{ stockId: sid, w, h, qty: s.qty }], p.materials.spacing) });
+    }
+    return out;
+  });
+  for (const n of nests)
+    if (n.result.unplaced.length)
+      errors.push(`${n.result.unplaced.length} part(s) don't fit on the "${stock(n.stockId)?.name}" sheets: add sheets or enlarge them.`);
+
+  const partIndex: Record<string, Part> = {};
+  for (const part of parts) partIndex[part.id] = part;
+
+  return {
+    W: sil.W,
+    H: sil.H,
+    sil,
+    arrangementThumbs,
+    algorithmThumbs,
+    frame,
+    pieces: pr.pieces.map((s, i) => ({ shape: s, color: col.colors[i], name: pr.name[i] })),
+    knobs: pr.knobs.filter((k) => !!k).map((k) => ({ region: k!.region, owner: k!.owner })),
+    pieceKey: hash(pieceKey),
+    pieceResult: { name: pr.name, lock: pr.lock, proof: pr.proof, errors: pr.errors, warnings: pr.warnings, jointCount: pr.joints.length },
+    colorConflicts: col.conflicts,
+    nests,
+    partIndex,
+    warnings: [...new Set(warnings)],
+    errors: [...new Set(errors)],
+    coverSize: { w: frame.cover.w, h: frame.cover.h },
+  };
+}
+
+export function hash(s: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+// ---------- export ----------
+
+export interface ExportFile {
+  name: string;
+  data: string;
+}
+
+function placedItem(part: Part, pl: { rot: number; dx: number; dy: number }, kerf: number): SvgItem {
+  const tf = (q: Pt) => applyPlacement(q, pl);
+  const tShapes = (ss: Shape[]) => ss.map((s) => ({ outer: s.outer.map(tf), holes: s.holes.map((h) => h.map(tf)) }));
+  return {
+    cut: tShapes(offset(part.region, kerf / 2)),
+    score: part.scores.map((l) => l.map(tf)),
+    engrave: tShapes(part.engrave),
+    label: part.label,
+  };
+}
+
+export function exportFiles(d: Design, p: Project): ExportFile[] {
+  const files: ExportFile[] = [];
+  const stock = (id: string) => p.materials.stock.find((s) => s.id === id);
+  let n = 0;
+  for (const ns of d.nests) {
+    ns.result.sheets.forEach((sheet, si) => {
+      n++;
+      const items = ns.result.placements.filter((pl) => pl.sheet === si).map((pl) => placedItem(d.partIndex[pl.id], pl, p.fit.kerf));
+      const st = stock(ns.stockId);
+      const name = `sheet-${String(n).padStart(2, '0')}-${slug(st?.name ?? ns.stockId)}-${st?.thickness ?? ''}mm.svg`;
+      files.push({ name, data: svgDocument(sheet.w, sheet.h, items, undefined, `${st?.name} ${st?.thickness}mm sheet ${si + 1}`) });
+    });
+  }
+  files.push({ name: 'assembly-map.svg', data: assemblyMap(d, p) });
+  files.push({ name: 'project.json', data: JSON.stringify(p, null, 2) });
+  return files;
+}
+
+function slug(s: string) {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+export function assemblyMap(d: Design, p: Project): string {
+  const c = d.frame.cover;
+  const pad = 5;
+  const w = c.w + 2 * pad,
+    h = c.h + 2 * pad;
+  const tx = -c.x + pad,
+    ty = -c.y + pad;
+  const color = (id: string) => p.materials.stock.find((s) => s.id === id)?.color ?? '#ccc';
+  const f = (x: number) => (Math.round(x * 100) / 100).toString();
+  const ring = (r: Pt[]) => 'M' + r.map((q) => `${f(q.x + tx)} ${f(q.y + ty)}`).join('L') + 'Z';
+  const sh = (ss: Shape[]) => ss.map((s) => ring(s.outer) + s.holes.map(ring).join('')).join('');
+  const out: string[] = [];
+  out.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${f(w)}mm" height="${f(h)}mm" viewBox="0 0 ${f(w)} ${f(h)}">`);
+  out.push(`<rect x="${f(pad)}" y="${f(pad)}" width="${f(c.w)}" height="${f(c.h)}" fill="none" stroke="#999" stroke-width="0.3"/>`);
+  const L2 = d.partIndex['L2'];
+  out.push(`<path d="${sh(L2.region)}" fill="#eef4f8" fill-rule="evenodd" stroke="#888" stroke-width="0.3"/>`);
+  d.pieces.forEach((pc, i) => {
+    out.push(`<path d="${sh([pc.shape])}" fill="${color(pc.color)}" fill-opacity="0.85" stroke="#222" stroke-width="0.25"/>`);
+    const bb = shapesBBox([pc.shape]);
+    out.push(
+      `<text x="${f((bb.minX + bb.maxX) / 2 + tx)}" y="${f((bb.minY + bb.maxY) / 2 + ty)}" font-size="3" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif">${i + 1}</text>`,
+    );
+  });
+  out.push('</svg>');
+  return out.join('\n');
+}
+
+/** Test coupon: a mini frame with one tongue, plus pocket fit samples at several clearances. */
+export function couponFile(p: Project): ExportFile {
+  return { name: 'test-coupon.svg', data: couponSvg(p) };
+}

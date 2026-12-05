@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest';
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { defaultProject } from '../src/model';
+import { ALGORITHMS, computeDesign, exportFiles } from '../src/pipeline';
+
+const OUT = process.env.NAMEJIG_OUT;
+
+describe('pipeline', () => {
+  it('designs the default puzzle with proved uniqueness and lock', async () => {
+    const p = defaultProject();
+    const t = performance.now();
+    const d = await computeDesign(p, (s, f) => void s && void f);
+    const ms = performance.now() - t;
+    console.log('ms', Math.round(ms), 'pieces', d.pieces.length, 'joints', d.pieceResult.jointCount);
+    console.log('proof', JSON.stringify(d.pieceResult.proof));
+    console.log('lock', JSON.stringify(d.pieceResult.lock));
+    console.log('errors', d.errors, 'warnings', d.warnings);
+    if (OUT) {
+      mkdirSync(OUT, { recursive: true });
+      for (const f of exportFiles(d, p)) writeFileSync(`${OUT}/${f.name}`, f.data);
+    }
+    expect(d.pieces.length).toBeGreaterThan(5);
+    expect(d.pieceResult.proof.ok).toBe(true);
+    expect(d.pieceResult.lock.ok).toBe(true);
+  });
+
+  for (const alg of ALGORITHMS)
+    it(`certifies "Olivia" + "Max" with the ${alg} algorithm`, async () => {
+      const p = defaultProject();
+      p.names = [
+        { text: 'Olivia', pieceSize: 23 },
+        { text: 'Max', pieceSize: 28 },
+      ];
+      p.piecing.algorithm = alg;
+      const d = await computeDesign(p, () => {});
+      expect(d.errors).toEqual([]);
+      expect(d.pieceResult.proof.ok).toBe(true);
+      expect(d.pieceResult.lock.ok).toBe(true);
+      // every piece is placed on some sheet
+      const placed = d.nests.reduce((n, ns) => n + ns.result.placements.length, 0);
+      expect(placed).toBe(Object.keys(d.partIndex).length);
+      const files = exportFiles(d, p);
+      expect(files.some((f) => f.name === 'assembly-map.svg')).toBe(true);
+      for (const f of files) expect(f.data).not.toContain('NaN');
+    });
+});

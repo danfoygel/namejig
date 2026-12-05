@@ -1,0 +1,290 @@
+import { useState } from 'preact/hooks';
+import { design, project, update, view } from '../state';
+import type { Design } from '../pipeline';
+import type { Project } from '../model';
+import type { Shape } from '../geom/types';
+import { applyPlacement } from '../geom/nest';
+import { P, lineD, bboxOf } from './svg';
+import { fmtLen } from './controls';
+
+export function stockColor(p: Project, id: string): string {
+  const s = p.materials.stock.find((x) => x.id === id);
+  if (!s) return '#ccc';
+  return s.clear ? '#dfeaf0' : s.color;
+}
+
+function part(d: Design, id: string): Shape[] {
+  return d.partIndex[id]?.region ?? [];
+}
+
+function coverBox(d: Design, pad = 8) {
+  const c = d.frame.cover;
+  return `${c.x - pad} ${c.y - pad} ${c.w + 2 * pad} ${c.h + 2 * pad}`;
+}
+
+export function DesignView() {
+  const d = design.value!;
+  const p = project.value;
+  const [nums, setNums] = useState(false);
+  const [hover, setHover] = useState(-1);
+  const palette = p.materials.stock.filter((s) => s.forPieces).map((s) => s.id);
+  const cycle = (i: number) => {
+    const cur = d.pieces[i].color;
+    const next = palette[(palette.indexOf(cur) + 1) % palette.length];
+    update((q) => {
+      if (q.colors.overrideKey !== d.pieceKey) {
+        q.colors.overrides = {};
+        q.colors.overrideKey = d.pieceKey;
+      }
+      q.colors.overrides[String(i)] = next;
+    });
+  };
+  const W = d.W;
+  const L3 = d.partIndex['L3'];
+  const frontEngrave = (L3?.engrave ?? []).map((s) => ({ outer: s.outer.map((q) => ({ x: W - q.x, y: q.y })), holes: s.holes.map((h) => h.map((q) => ({ x: W - q.x, y: q.y }))) }));
+  const strip = ['s3c-left', 's3c-right', 's3c-top', 's3b-left', 's3b-right', 's3b-top'];
+  return (
+    <div class="viewwrap">
+      <div class="viewbar">
+        <label>
+          <input type="checkbox" checked={nums} onChange={() => setNums(!nums)} /> piece numbers
+        </label>
+        <span class="muted">
+          {d.pieces.length} pieces · {d.pieceResult.jointCount} joints · L1 {fmtLen(d.W)} × {fmtLen(d.H)} · click a piece to change its colour
+        </span>
+      </div>
+      <svg class="canvas" viewBox={coverBox(d)} preserveAspectRatio="xMidYMid meet">
+        <P shapes={part(d, 'L3')} fill="#f6f9fb" stroke="#9ab" stroke-width="0.4" />
+        {strip.map((id) => (
+          <P shapes={part(d, id)} fill="#cfe0ea" fill-opacity="0.5" stroke="#9ab" stroke-width="0.25" stroke-dasharray="2 1.5" />
+        ))}
+        <P shapes={part(d, 'L1')} fill="none" stroke="#7a8" stroke-width="0.3" stroke-dasharray="1 1" />
+        <P shapes={part(d, 'L2')} fill="#e4edf2" stroke="#678" stroke-width="0.35" />
+        {d.pieces.map((pc, i) => (
+          <P
+            shapes={[pc.shape]}
+            fill={stockColor(p, pc.color)}
+            fill-opacity={hover === i ? 1 : 0.88}
+            stroke={hover === i ? '#000' : '#333'}
+            stroke-width={hover === i ? 0.6 : 0.3}
+            style={{ cursor: 'pointer' }}
+            onClick={() => cycle(i)}
+            onMouseEnter={() => setHover(i)}
+            onMouseLeave={() => setHover(-1)}
+          />
+        ))}
+        {(L3?.scores ?? []).map((l) => (
+          <path d={lineD(l)} stroke="#e00" stroke-width="0.4" fill="none" />
+        ))}
+        <P shapes={frontEngrave} fill="#3a6fd8" fill-opacity="0.7" />
+        {nums &&
+          d.pieces.map((pc, i) => {
+            const b = bboxOf([pc.shape]);
+            return (
+              <text x={(b.x0 + b.x1) / 2} y={(b.y0 + b.y1) / 2} font-size="4" text-anchor="middle" dominant-baseline="middle" pointer-events="none">
+                {i + 1}
+              </text>
+            );
+          })}
+      </svg>
+    </div>
+  );
+}
+
+export function SuncatcherView() {
+  const d = design.value!;
+  const p = project.value;
+  const c = d.frame.cover;
+  const holes = d.frame.holes;
+  return (
+    <div class="viewwrap sun">
+      <svg class="canvas" viewBox={`${c.x - 30} ${c.y - 60} ${c.w + 60} ${c.h + 90}`} preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <radialGradient id="sky" cx="30%" cy="20%" r="90%">
+            <stop offset="0%" stop-color="#fffbe6" />
+            <stop offset="45%" stop-color="#cfe6f7" />
+            <stop offset="100%" stop-color="#7aa7c7" />
+          </radialGradient>
+          <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="1.6" result="b" />
+            <feMerge>
+              <feMergeNode in="b" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+          <linearGradient id="sheen" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#fff" stop-opacity="0.35" />
+            <stop offset="40%" stop-color="#fff" stop-opacity="0" />
+            <stop offset="100%" stop-color="#fff" stop-opacity="0.12" />
+          </linearGradient>
+        </defs>
+        <rect x={c.x - 30} y={c.y - 60} width={c.w + 60} height={c.h + 90} fill="url(#sky)" />
+        {holes.map((h) => (
+          <path d={`M${h.x} ${h.y} L${c.x + c.w / 2} ${c.y - 55}`} stroke="#6b5b45" stroke-width="0.6" />
+        ))}
+        <rect x={c.x} y={c.y} width={c.w} height={c.h} fill="#fff" fill-opacity="0.08" stroke="#fff" stroke-opacity="0.8" stroke-width="0.5" rx="0.6" />
+        <P shapes={part(d, 'L2')} fill="#fff" fill-opacity="0.12" stroke="#fff" stroke-opacity="0.7" stroke-width="0.35" />
+        <g filter="url(#glow)">
+          {d.pieces.map((pc) => (
+            <P shapes={[pc.shape]} fill={stockColor(p, pc.color)} fill-opacity="0.72" stroke="#fff" stroke-opacity="0.55" stroke-width="0.25" />
+          ))}
+        </g>
+        <rect x={c.x} y={c.y} width={c.w} height={c.h} fill="url(#sheen)" />
+        {holes.map((h) => (
+          <circle cx={h.x} cy={h.y} r={p.frame.holes.dia / 2} fill="#7aa7c7" stroke="#fff" stroke-width="0.3" />
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+export function LayersView() {
+  const d = design.value!;
+  const p = project.value;
+  const vb = coverBox(d, 4);
+  const planes: { label: string; draw: preact.JSX.Element }[] = [
+    {
+      label: 'Back plane: L1 backing + 3c strips',
+      draw: (
+        <>
+          <P shapes={part(d, 'L1')} fill="#dfeaf0" fill-opacity="0.85" stroke="#567" stroke-width="0.4" />
+          {['s3c-left', 's3c-right', 's3c-top'].map((id) => (
+            <P shapes={part(d, id)} fill="#b9d0de" stroke="#567" stroke-width="0.4" />
+          ))}
+        </>
+      ),
+    },
+    {
+      label: 'Middle plane: L2 frame + pieces + 3b strips',
+      draw: (
+        <>
+          <P shapes={part(d, 'L2')} fill="#dfeaf0" fill-opacity="0.85" stroke="#567" stroke-width="0.4" />
+          {d.pieces.map((pc) => (
+            <P shapes={[pc.shape]} fill={stockColor(p, pc.color)} stroke="#333" stroke-width="0.3" />
+          ))}
+          {['s3b-left', 's3b-right', 's3b-top'].map((id) => (
+            <P shapes={part(d, id)} fill="#b9d0de" stroke="#567" stroke-width="0.4" />
+          ))}
+        </>
+      ),
+    },
+    {
+      label: 'Front plane: L3 cover (slides down over the body)',
+      draw: (
+        <>
+          <P shapes={part(d, 'L3')} fill="#eef5f9" fill-opacity="0.6" stroke="#567" stroke-width="0.4" />
+          {(d.partIndex['L3']?.scores ?? []).map((l) => (
+            <path d={lineD(l)} stroke="#e00" stroke-width="0.5" />
+          ))}
+        </>
+      ),
+    },
+  ];
+  return (
+    <div class="viewwrap layers">
+      <div class="stack3d">
+        {planes.map((pl, i) => (
+          <div class="plane" style={{ transform: `rotateX(58deg) rotateZ(-28deg) translateZ(${(i - 1) * 110}px)` }}>
+            <svg viewBox={vb} preserveAspectRatio="xMidYMid meet">
+              {pl.draw}
+            </svg>
+            <div class="planelabel">{pl.label}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function SheetsView() {
+  const d = design.value!;
+  const p = project.value;
+  const stock = (id: string) => p.materials.stock.find((s) => s.id === id);
+  return (
+    <div class="viewwrap sheets">
+      {d.nests.map((n) =>
+        n.result.sheets.map((sh, si) => {
+          const st = stock(n.stockId);
+          const pls = n.result.placements.filter((pl) => pl.sheet === si);
+          return (
+            <div class="sheet">
+              <div class="sheettitle">
+                <b>{st?.name}</b> {st?.thickness} mm · {fmtLen(sh.w)} × {fmtLen(sh.h)} · {Math.round(n.result.utilisation[si] * 100)}% used · {pls.length} parts
+              </div>
+              <svg viewBox={`-2 -2 ${sh.w + 4} ${sh.h + 4}`} style={{ width: '100%', maxWidth: '520px' }}>
+                <rect x="0" y="0" width={sh.w} height={sh.h} fill={st?.clear ? '#eef4f7' : st?.color} fill-opacity={st?.clear ? 1 : 0.18} stroke="#888" stroke-width="0.6" />
+                {pls.map((pl) => {
+                  const pt = d.partIndex[pl.id];
+                  const tf = (q: { x: number; y: number }) => applyPlacement(q, pl);
+                  const shp = pt.region.map((s) => ({ outer: s.outer.map(tf), holes: s.holes.map((h) => h.map(tf)) }));
+                  return <P shapes={shp} fill={st?.clear ? '#cfe0ea' : st?.color} fill-opacity="0.85" stroke="#222" stroke-width="0.35" />;
+                })}
+              </svg>
+            </div>
+          );
+        }),
+      )}
+    </div>
+  );
+}
+
+export function ProofView() {
+  const d = design.value!;
+  const r = d.pieceResult;
+  const pr = r.proof;
+  return (
+    <div class="viewwrap proof">
+      <h2>{pr.ok && r.lock.ok ? '✅ Certified' : '⚠️ Not certified'}</h2>
+      <h3>Global uniqueness (no false fits, flipped or not)</h3>
+      <ul>
+        <li>
+          Knobs placed: <b>{pr.knobs}</b> on {r.jointCount} joints ({r.jointCount - pr.knobs} short straight contacts carry no knob and cannot interlock
+          {pr.softContacts ? `; ${pr.softContacts} of them had no room for a unique knob and are accepted because every piece is still locked` : ''}).
+        </li>
+        <li>
+          Knob seat tolerance τ<sub>knob</sub> = {pr.tauKnob} mm; border tolerance τ = {pr.tau} mm.
+        </li>
+        <li>
+          {pr.libraryKnobs ?? 0} knobs are exact shapes from the certified library (proved pairwise distinct and non-symmetric at τ = {pr.libraryTau} mm when it was built):{' '}
+          {pr.libraryPairs} pairs + {pr.libraryChiral} self-flips covered by that proof.
+        </li>
+        <li>
+          Proved at run time: {pr.pairsChecked} knob pairs ({pr.byInvariant} by invariants, {pr.byBnb} by branch-and-bound), {pr.chiralChecked} self-flip checks, {pr.jointPairs} border-shape pairs ({pr.jointByInvariant} by invariants).
+        </li>
+        <li>
+          Branch-and-bound evaluations: {pr.evals.toLocaleString()} · candidate knobs tried: {pr.redraws} · layout variant {(pr.variant ?? 0) + 1} · merges {pr.merges}
+        </li>
+        {!pr.ok && <li class="err">Unproved joints: {pr.failures.length}</li>}
+      </ul>
+      <h3>Lock rule</h3>
+      <ul>
+        <li>{r.lock.ok ? 'Every piece is held through knob joints to a piece on the pocket wall, and no piece can slide into a counter.' : 'Violations:'}</li>
+        {r.lock.unlocked.length > 0 && <li class="err">Not connected to the wall: pieces {r.lock.unlocked.map((i) => i + 1).join(', ')}</li>}
+        {r.lock.weak.length > 0 && <li class="err">Counter-side pieces without a knob joint: {r.lock.weak.map((i) => i + 1).join(', ')}</li>}
+      </ul>
+      <h3>Method</h3>
+      <p class="small">
+        A false fit means some rigid motion (rotation, translation, optionally a flip) brings one knob within τ of another socket (Hausdorff distance), or one whole border within τ of another. Each pair is proved apart either by
+        rotation/flip-invariant bounds (diameter, convex-hull width and perimeter are Lipschitz in Hausdorff distance), or by an exhaustive branch-and-bound over all motions with
+        rigorous error bounds (distance-field discretisation, sampling and cell size are all subtracted). Anything not proved is treated as a failure and redrawn.
+      </p>
+    </div>
+  );
+}
+
+export function Views() {
+  const d = design.value;
+  if (!d) return <div class="viewwrap empty">Computing…</div>;
+  switch (view.value) {
+    case 'suncatcher':
+      return <SuncatcherView />;
+    case 'layers':
+      return <LayersView />;
+    case 'sheets':
+      return <SheetsView />;
+    case 'proof':
+      return <ProofView />;
+    default:
+      return <DesignView />;
+  }
+}

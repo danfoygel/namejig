@@ -1,0 +1,107 @@
+// Project parameters (everything the user can set). All lengths in mm.
+export type Algorithm = 'letter' | 'stroke' | 'grid' | 'voronoi';
+export type SizingMode = 'width' | 'capHeight' | 'panel';
+export type Arrangement = 'center' | 'left' | 'right' | 'stagger' | 'cascade';
+
+export interface NameEntry {
+  text: string;
+  /** target piece size (mm, approx. square-root of piece area) */
+  pieceSize: number;
+}
+
+export interface Stock {
+  id: string;
+  name: string;
+  /** display colour, e.g. '#e63946'; clear sheets use 'clear' */
+  color: string;
+  clear: boolean;
+  /** measured thickness, mm */
+  thickness: number;
+  w: number;
+  h: number;
+  qty: number;
+  /** available as a piece colour */
+  forPieces: boolean;
+}
+
+export interface EngraveText {
+  text: string;
+  /** cap height mm */
+  size: number;
+  /** 'bottom' margin under the name, or 'top' just below the crossbar */
+  where: 'bottom' | 'top';
+}
+
+export interface Project {
+  version: 1;
+  names: NameEntry[];
+  font: { id: string; family: string; weight: number; ext: boolean };
+  tracking: number; // em units
+  arrangement: Arrangement;
+  /** extra overlap between stacked names, in em (beyond the minimum that connects them) */
+  lineOverlap: number;
+  sizing: { mode: SizingMode; width: number; height: number; capHeight: number };
+  margins: { side: number; top: number; bottom: number };
+  frame: {
+    overhang: number; // o: L2 beyond L1 on each side
+    strip: number; // s: cover beyond L2 on each side (3b strip width)
+    crossbar: number; // c: top stop height
+    tongue: { count: number; width: number; length: number; slot: number; rootMargin: number; tipGap: number };
+    holes: { dia: number; insetX: number; insetY: number };
+  };
+  piecing: { algorithm: Algorithm; seed: number; minNeck: number; minWall: number };
+  /** false-fit tolerances (mm): knob seated in a socket, and whole border shape */
+  proof: { tau: number; tauKnob: number };
+  fit: { kerf: number; pieceGap: number; pocketGap: number; slideGap: number };
+  colors: { seed: number; overrides: Record<string, string>; overrideKey: string };
+  materials: {
+    bed: { w: number; h: number };
+    stock: Stock[];
+    assign: { L1: string; L2: string; L3: string; s3b: string; s3c: string };
+    spacing: number;
+  };
+  engrave: EngraveText[];
+  ui: { units: 'in' | 'mm' };
+}
+
+const IN = 25.4;
+
+export function defaultProject(): Project {
+  return {
+    version: 1,
+    names: [{ text: 'Olivia', pieceSize: 0.9 * IN }],
+    font: { id: 'lilita-one', family: 'Lilita One', weight: 400, ext: true },
+    tracking: -0.02,
+    arrangement: 'center',
+    lineOverlap: 0,
+    sizing: { mode: 'width', width: 10 * IN, height: 6 * IN, capHeight: 3 * IN },
+    margins: { side: 0.6 * IN, top: 0.75 * IN, bottom: 0.75 * IN },
+    frame: {
+      overhang: 0.25 * IN,
+      strip: 0.25 * IN,
+      crossbar: 0.5 * IN,
+      tongue: { count: 2, width: 0.6 * IN, length: 0.9 * IN, slot: 1.2, rootMargin: 0.3 * IN, tipGap: 0.6 },
+      holes: { dia: 0.16 * IN, insetX: 0.3 * IN, insetY: 0.3 * IN },
+    },
+    piecing: { algorithm: 'stroke', seed: 1, minNeck: 3, minWall: 1.6 },
+    proof: { tau: 0.75, tauKnob: 0.5 },
+    fit: { kerf: 0.18, pieceGap: 0.1, pocketGap: 0.1, slideGap: 0.4 },
+    colors: { seed: 1, overrides: {}, overrideKey: '' },
+    materials: {
+      bed: { w: 24 * IN, h: 12 * IN },
+      stock: [
+        { id: 'clear', name: 'Clear', color: 'clear', clear: true, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 4, forPieces: false },
+        { id: 'red', name: 'Red', color: '#e63946', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
+        { id: 'orange', name: 'Orange', color: '#f4a261', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
+        { id: 'yellow', name: 'Yellow', color: '#ffd166', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
+        { id: 'green', name: 'Green', color: '#2a9d8f', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
+        { id: 'blue', name: 'Blue', color: '#277da1', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
+        { id: 'purple', name: 'Purple', color: '#7b2cbf', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
+      ],
+      assign: { L1: 'clear', L2: 'clear', L3: 'clear', s3b: 'clear', s3c: 'clear' },
+      spacing: 1.5,
+    },
+    engrave: [{ text: '', size: 0.25 * IN, where: 'bottom' }],
+    ui: { units: 'in' },
+  };
+}
