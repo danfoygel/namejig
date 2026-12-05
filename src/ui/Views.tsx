@@ -239,7 +239,9 @@ export function ProofView() {
       <ul>
         <li>
           Knobs placed: <b>{pr.knobs}</b> on {r.jointCount} joints ({r.jointCount - pr.knobs} short straight contacts carry no knob and cannot interlock
-          {pr.softContacts ? `; ${pr.softContacts} of them had no room for a unique knob and are accepted because every piece is still locked` : ''}).
+          {pr.softContacts
+            ? `; ${pr.softContacts} of them ${pr.softContacts === 1 ? 'has' : 'have'} no room for a unique knob and ${pr.softContacts === 1 ? 'is' : 'are'} accepted because every piece is still locked`
+            : ''}).
         </li>
         <li>
           Knob seat tolerance τ<sub>knob</sub> = {pr.tauKnob} mm; border tolerance τ = {pr.tau} mm.
