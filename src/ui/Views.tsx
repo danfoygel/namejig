@@ -42,6 +42,7 @@ export function DesignView() {
   const W = d.W;
   const L3 = d.partIndex['L3'];
   const frontEngrave = (L3?.engrave ?? []).map((s) => ({ outer: s.outer.map((q) => ({ x: W - q.x, y: q.y })), holes: s.holes.map((h) => h.map((q) => ({ x: W - q.x, y: q.y }))) }));
+  const hb = hover >= 0 && d.pieces[hover] ? bboxOf([d.pieces[hover].shape]) : null;
   const strip = ['s3c-left', 's3c-right', 's3c-top', 's3b-left', 's3b-right', 's3b-top'];
   return (
     <div class="viewwrap">
@@ -50,7 +51,14 @@ export function DesignView() {
           <input type="checkbox" checked={nums} onChange={() => setNums(!nums)} /> piece numbers
         </label>
         <span class="muted">
-          {d.pieces.length} pieces · {d.pieceResult.jointCount} joints · L1 {fmtLen(d.W)} × {fmtLen(d.H)} · click a piece to change its colour
+          {d.pieces.length} pieces · {d.pieceResult.jointCount} joints · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
+          {hb ? (
+            <b class="hoverdims">
+              Piece {hover + 1}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
+            </b>
+          ) : (
+            'click a piece to change its colour'
+          )}
         </span>
       </div>
       <svg class="canvas" viewBox={coverBox(d)} preserveAspectRatio="xMidYMid meet">
@@ -77,6 +85,7 @@ export function DesignView() {
           <path d={lineD(l)} stroke="#e00" stroke-width="0.4" fill="none" />
         ))}
         <P shapes={frontEngrave} fill="#3a6fd8" fill-opacity="0.7" />
+        {hb && <PieceDims b={hb} fs={d.frame.cover.w / 60} />}
         {nums &&
           d.pieces.map((pc, i) => {
             const b = bboxOf([pc.shape]);
@@ -88,6 +97,23 @@ export function DesignView() {
           })}
       </svg>
     </div>
+  );
+}
+
+/** Dashed bounding box with width/height labels for the hovered piece. */
+function PieceDims({ b, fs }: { b: ReturnType<typeof bboxOf>; fs: number }) {
+  const gap = fs * 0.35;
+  const halo = { stroke: '#fff', 'stroke-width': fs * 0.25, 'paint-order': 'stroke', 'stroke-linejoin': 'round' } as const;
+  return (
+    <g pointer-events="none" font-size={fs} fill="#111" font-weight="600">
+      <rect x={b.x0} y={b.y0} width={b.w} height={b.h} fill="none" stroke="#111" stroke-width="0.3" stroke-dasharray="1.2 0.8" />
+      <text x={(b.x0 + b.x1) / 2} y={b.y0 - gap} text-anchor="middle" {...halo}>
+        {fmtLen(b.w)}
+      </text>
+      <text x={b.x1 + gap} y={(b.y0 + b.y1) / 2} text-anchor="start" dominant-baseline="middle" {...halo}>
+        {fmtLen(b.h)}
+      </text>
+    </g>
   );
 }
 
