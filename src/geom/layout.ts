@@ -49,6 +49,7 @@ export function arrange(
   arrangement: Arrangement,
   extraOverlap: number,
   neck: number,
+  slide = true,
 ): NamePlacement[] {
   const placed: NamePlacement[] = [];
   if (!layouts.length) return placed;
@@ -78,8 +79,10 @@ export function arrange(
     }
     return left - minX;
   };
+  // Per-name horizontal nudge chosen to maximise contact with the names above.
+  const nudge = layouts.map(() => 0);
   const mk = (i: number, dy: number): NamePlacement => {
-    const dx = xFor(i);
+    const dx = xFor(i) + nudge[i];
     return {
       index: i,
       shapes: translateShapes(layouts[i].shapes, dx, dy),
@@ -88,7 +91,11 @@ export function arrange(
   };
   placed.push(mk(0, 0));
   let acc = placed[0].shapes;
+  // How far a name may slide: freely when centred; only a nudge where the offset is the point
+  // (stagger, cascade); not at all when flush.
+  const reach = !slide ? 0 : arrangement === 'center' ? 0.35 : arrangement === 'stagger' || arrangement === 'cascade' ? 0.08 : 0;
   for (let i = 1; i < layouts.length; i++) {
+    if (reach > 0) nudge[i] = bestSlide(acc, mk(i, 0).shapes, reach * maxW, neck * 1.5 + extraOverlap * NOMINAL_EM + 0.03 * NOMINAL_EM);
     // Binary search the vertical offset: far = not touching; near = heavy overlap.
     const accBB = shapesBBox(acc);
     const bb = shapesBBox(layouts[i].shapes);
@@ -111,6 +118,94 @@ export function arrange(
     acc = union(acc, p.shapes);
   }
   return placed;
+}
+
+const COL = 0.5; // profile column width (nominal units)
+
+/** Ignore detached dots (i, j…) when judging where names meet. */
+function bodies(ss: Shape[]): Shape[] {
+  const a = ss.map(shapeArea);
+  const m = Math.max(0, ...a);
+  return ss.filter((_, i) => a[i] >= 0.08 * m);
+}
+
+/**
+ * Lowest (`bottom`) or highest (`top`) boundary y in each column x ∈ [k·COL, (k+1)·COL), keyed by k.
+ * Columns the shapes don't cover are NaN.
+ */
+function profile(ss: Shape[], k0: number, n: number, which: 'top' | 'bottom'): Float64Array {
+  const out = new Float64Array(n).fill(NaN);
+  const put = (k: number, y: number) => {
+    const j = k - k0;
+    if (j < 0 || j >= n) return;
+    const v = out[j];
+    if (Number.isNaN(v) || (which === 'top' ? y < v : y > v)) out[j] = y;
+  };
+  for (const s of ss)
+    for (const r of [s.outer, ...s.holes])
+      for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+        const a = r[j],
+          b = r[i];
+        const x0 = Math.min(a.x, b.x),
+          x1 = Math.max(a.x, b.x);
+        // sample at column centres the edge spans, plus its endpoints' columns
+        for (let k = Math.floor(x0 / COL); k <= Math.floor(x1 / COL); k++) {
+          const xc = Math.min(x1, Math.max(x0, (k + 0.5) * COL));
+          const t = x1 > x0 ? (xc - a.x) / (b.x - a.x) : 0;
+          put(k, a.y + t * (b.y - a.y));
+        }
+      }
+  return out;
+}
+
+/**
+ * Horizontal offset for `next` (placed below `above`) that maximises how much of its top edge
+ * meets the bottom edge of `above`. Raw contact at a shift = area between the two outlines within
+ * `depth` of their first touching point (≈ depth × contact width), so a name that can drop past a
+ * tall letter and rest on a run of lower ones scores well. It is divided by the stack's resulting
+ * width, since a wider stack is scaled down to fit. Near-ties go to the smallest move.
+ */
+function bestSlide(above: Shape[], next: Shape[], reach: number, depth: number): number {
+  const A = bodies(above),
+    N = bodies(next);
+  const ab = shapesBBox(above),
+    nb = shapesBBox(next);
+  const k0 = Math.floor((Math.min(ab.minX, nb.minX) - reach) / COL) - 1;
+  const n = Math.ceil((Math.max(ab.maxX, nb.maxX) + reach) / COL) - k0 + 2;
+  const B = profile(A, k0, n, 'bottom');
+  const T = profile(N, k0, n, 'top');
+  const sReach = Math.floor(reach / COL);
+  const scores: number[] = [];
+  let best = 0;
+  for (let s = -sReach; s <= sReach; s++) {
+    // gap(j) = how far `next` would have to rise for column j to touch `above`
+    let gmin = Infinity;
+    for (let j = Math.max(0, s); j < Math.min(n, n + s); j++) {
+      const g = T[j - s] - B[j];
+      if (g < gmin) gmin = g; // NaN compares false: uncovered columns drop out
+    }
+    let score = 0;
+    if (gmin < Infinity)
+      for (let j = Math.max(0, s); j < Math.min(n, n + s); j++) {
+        const pen = depth - (T[j - s] - B[j] - gmin);
+        if (pen > 0) score += pen * COL;
+      }
+    const width = Math.max(ab.maxX, nb.maxX + s * COL) - Math.min(ab.minX, nb.minX + s * COL);
+    score /= width;
+    scores.push(score);
+    best = Math.max(best, score);
+  }
+  if (best <= 0) return 0;
+  let pick = 0,
+    pickD = Infinity;
+  scores.forEach((sc, i) => {
+    const s = i - sReach;
+    if (sc >= 0.95 * best && Math.abs(s) < pickD) {
+      pickD = Math.abs(s);
+      pick = s;
+    }
+  });
+  return pick * COL;
 }
 
 export interface SizedLayout {

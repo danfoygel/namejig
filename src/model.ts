@@ -40,6 +40,8 @@ export interface Project {
   arrangement: Arrangement;
   /** extra overlap between stacked names, in em (beyond the minimum that connects them) */
   lineOverlap: number;
+  /** slide each name left/right to maximise contact with the one above (free when centred, a nudge for stagger/cascade, none when flush) */
+  slideNames: boolean;
   sizing: { mode: SizingMode; width: number; height: number; capHeight: number };
   margins: { side: number; top: number; bottom: number };
   frame: {
@@ -74,6 +76,7 @@ export function defaultProject(): Project {
     tracking: -0.02,
     arrangement: 'center',
     lineOverlap: 0,
+    slideNames: true,
     sizing: { mode: 'width', width: 10 * IN, height: 6 * IN, capHeight: 3 * IN },
     margins: { side: 0.6 * IN, top: 0.75 * IN, bottom: 0.75 * IN },
     frame: {
