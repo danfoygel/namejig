@@ -95,6 +95,18 @@ export function Sidebar() {
                 })
               }
             />
+            <label class="field check" title="Slide each name left or right to maximise its contact with the name above (freely when centred, a small nudge for stagger and cascade; left and right stay flush)">
+              <input
+                type="checkbox"
+                checked={p.slideNames}
+                onChange={() =>
+                  update((q) => {
+                    q.slideNames = !q.slideNames;
+                  })
+                }
+              />
+              Slide names for more contact
+            </label>
           </>
         )}
       </Section>

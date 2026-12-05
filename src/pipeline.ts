@@ -59,9 +59,9 @@ function layouts(font: LoadedFont, p: Project): TextLayout[] {
 
 export function silhouetteFor(font: LoadedFont, p: Project, kind: Arrangement = p.arrangement): Silhouette {
   const ls = layouts(font, p);
-  const key = `sil|${p.font.id}|${p.font.weight}|${p.tracking}|${p.names.map((n) => n.text).join('/')}|${kind}|${p.lineOverlap}|${JSON.stringify(p.sizing)}|${JSON.stringify(p.margins)}|${JSON.stringify(p.frame.holes)}|${p.piecing.minNeck}`;
+  const key = `sil|${p.font.id}|${p.font.weight}|${p.tracking}|${p.names.map((n) => n.text).join('/')}|${kind}|${p.lineOverlap}|${p.slideNames}|${JSON.stringify(p.sizing)}|${JSON.stringify(p.margins)}|${JSON.stringify(p.frame.holes)}|${p.piecing.minNeck}`;
   return cached(key, () => {
-    const placed = arrange(ls, kind, p.lineOverlap, p.piecing.minNeck * 0.8);
+    const placed = arrange(ls, kind, p.lineOverlap, p.piecing.minNeck * 0.8, p.slideNames);
     const sil = sizeAndPlace(p, placed, ls[0]?.capHeight ?? 70);
     const missing = [...new Set(ls.flatMap((l) => l.missing))];
     if (missing.length) sil.warnings.push(`The font has no glyph for: ${missing.join(' ')}`);
@@ -119,6 +119,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}): 
     p.tracking,
     p.arrangement,
     p.lineOverlap,
+    p.slideNames,
     p.piecing,
     p.proof,
     p.sizing,
