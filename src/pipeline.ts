@@ -29,7 +29,13 @@ export interface Design {
   frame: FrameGeom;
   pieces: PieceView[];
   pieceKey: string;
-  pieceResult: Omit<PieceResult, 'raw' | 'pieces' | 'knobs' | 'cuts' | 'adj' | 'joints'> & { jointCount: number };
+  pieceResult: Omit<PieceResult, 'raw' | 'pieces' | 'knobs' | 'cuts' | 'adj' | 'joints' | 'failedJoints'> & {
+    jointCount: number;
+    /** cut curves of the joints that got no unique locking knob */
+    failedCuts: Pt[][];
+    /** cut curves of the knobless joints that break the lock rule */
+    lockCuts: Pt[][];
+  };
   colorConflicts: [number, number][];
   nests: { stockId: string; result: NestResult }[];
   partIndex: Record<string, Part>;
@@ -225,7 +231,17 @@ export async function computeDesign(p: Project, progress: Progress = () => {}): 
     frame,
     pieces: pr.pieces.map((s, i) => ({ shape: s, color: col.colors[i], name: pr.name[i] })),
     pieceKey: hash(pieceKey),
-    pieceResult: { name: pr.name, lock: pr.lock, proof: pr.proof, errors: pr.errors, warnings: pr.warnings, jointCount: pr.joints.length },
+    pieceResult: {
+      name: pr.name,
+      lock: pr.lock,
+      proof: pr.proof,
+      errors: pr.errors,
+      warnings: pr.warnings,
+      jointCount: pr.joints.length,
+      premerge: pr.premerge,
+      failedCuts: pr.failedJoints.map((id) => pr.cuts[id]),
+      lockCuts: pr.lock.knobless.map((id) => pr.cuts[id]),
+    },
     colorConflicts: col.conflicts,
     nests,
     partIndex,
