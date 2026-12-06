@@ -44,28 +44,58 @@ export function update(f: (p: Project) => void) {
 }
 
 // ---------- worker ----------
-const worker = new Worker(new URL('./worker/engine.worker.ts', import.meta.url), { type: 'module' });
 let nextId = 1;
 let pendingCompute = 0;
+/** A compute is running in the worker (its result has not arrived yet). */
+let computing = false;
 const zipWaiters = new Map<number, (d: Uint8Array | null, err?: string) => void>();
 
-worker.onmessage = (ev: MessageEvent<WorkerOut>) => {
+function onMessage(ev: MessageEvent<WorkerOut>) {
   const m = ev.data;
   if (m.type === 'progress' && m.id === pendingCompute) status.value = { ...status.value, busy: true, stage: m.stage, frac: m.frac };
-  else if (m.type === 'result' && m.id === pendingCompute)
+  else if (m.type === 'result' && m.id === pendingCompute) {
+    computing = false;
     batch(() => {
       design.value = m.design;
       status.value = { busy: false, stage: '', frac: 1, error: '', ms: m.ms };
     });
-  else if (m.type === 'zip') zipWaiters.get(m.id)?.(m.data);
+  } else if (m.type === 'zip') zipWaiters.get(m.id)?.(m.data);
   else if (m.type === 'error') {
     if (zipWaiters.has(m.id)) zipWaiters.get(m.id)!(null, m.message);
-    else if (m.id === pendingCompute) status.value = { ...status.value, busy: false, error: m.message };
+    else if (m.id === pendingCompute) {
+      computing = false;
+      status.value = { ...status.value, busy: false, error: m.message };
+    }
   }
-};
+}
+
+function spawn(): Worker {
+  const w = new Worker(new URL('./worker/engine.worker.ts', import.meta.url), { type: 'module' });
+  w.onmessage = onMessage;
+  w.onerror = (e) => {
+    e.preventDefault();
+    computing = false;
+    status.value = { ...status.value, busy: false, error: `The design engine crashed: ${e.message || 'unknown error'}. Reload the page.` };
+    for (const f of [...zipWaiters.values()]) f(null, 'The design engine crashed.');
+  };
+  return w;
+}
+let worker = spawn();
 
 function send(m: WorkerIn) {
   worker.postMessage(m);
+}
+
+/**
+ * A compute runs synchronously in the worker and cannot see newer messages, so a stale one would
+ * hold up the next (with the UI stuck at "Starting") until it finished. Restart the worker instead.
+ * An export in flight is left to finish; the new compute then queues behind it.
+ */
+function cancelCompute() {
+  if (!computing || zipWaiters.size) return;
+  worker.terminate();
+  worker = spawn();
+  computing = false;
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -78,7 +108,9 @@ effect(() => {
   }
   clearTimeout(timer);
   timer = setTimeout(() => {
+    cancelCompute();
     pendingCompute = nextId++;
+    computing = true;
     status.value = { ...status.value, busy: true, stage: 'Starting', frac: 0, error: '' };
     send({ type: 'compute', id: pendingCompute, project: p });
   }, 250);

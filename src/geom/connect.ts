@@ -1,5 +1,5 @@
 import type { Pt, Shape } from './types';
-import { opening, pointInShape, shapeArea, shapesBBox, union } from './clip';
+import { opening, pointInShape, shapeArea, shapesBBox, translateShapes, union } from './clip';
 
 export function mainComponent(ss: Shape[]): Shape | null {
   let best: Shape | null = null,
@@ -41,11 +41,22 @@ export function interiorPoint(s: Shape): Pt {
 
 /** True if the main bodies of a and b join through a neck at least `neck` wide. */
 export function connected(a: Shape[], b: Shape[], neck: number): boolean {
+  return connector(a, b, neck)(0, 0);
+}
+
+/**
+ * `connected(a, b moved by (dx, dy), neck)` for many offsets. The openings of `a` and `b` (the
+ * costly part) are computed once: opening commutes with translation.
+ */
+export function connector(a: Shape[], b: Shape[], neck: number): (dx: number, dy: number) => boolean {
   const ma = mainComponent(opening(a, neck)) ?? mainComponent(a),
     mb = mainComponent(opening(b, neck)) ?? mainComponent(b);
-  if (!ma || !mb) return false;
-  const u = opening(union(a, b), neck);
+  if (!ma || !mb) return () => false;
   const pa = interiorPoint(ma);
-  const pb = interiorPoint(mb);
-  return u.some((s) => pointInShape(pa, s) && pointInShape(pb, s));
+  const pb0 = interiorPoint(mb);
+  return (dx, dy) => {
+    const u = opening(union(a, translateShapes(b, dx, dy)), neck);
+    const pb = { x: pb0.x + dx, y: pb0.y + dy };
+    return u.some((s) => pointInShape(pa, s) && pointInShape(pb, s));
+  };
 }
