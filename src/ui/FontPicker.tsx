@@ -1,5 +1,6 @@
 import { useMemo, useState, useEffect, useRef } from 'preact/hooks';
 import fonts from '../data/fonts.json';
+import coverage from '../data/coverage.json';
 import { project, update } from '../state';
 
 interface FontMeta {
@@ -9,7 +10,10 @@ interface FontMeta {
   weights: number[];
   ext: number;
 }
-const ALL = fonts as FontMeta[];
+/** Ink coverage (ink area / ink bbox) at the heaviest weight; see scripts/measure-coverage.mjs. */
+const COV = coverage as Record<string, number>;
+const cov = (id: string) => COV[id] ?? -1;
+const ALL = (fonts as FontMeta[]).slice().sort((a, b) => cov(b.id) - cov(a.id));
 const FAV_KEY = 'namejig.favFonts';
 const CATS = ['all', 'display', 'sans-serif', 'serif', 'handwriting', 'monospace'];
 
@@ -112,6 +116,7 @@ export function FontPicker() {
                   ★
                 </button>
                 {f.family} <span class="muted">{f.category}</span>
+                {f.id in COV && <span class="muted" title="Ink coverage: share of the text's bounding box filled with ink"> · {Math.round(COV[f.id] * 100)}%</span>}
               </div>
               <div class="fontsample" style={{ fontFamily: `'${fam}', sans-serif` }}>
                 {sample}
