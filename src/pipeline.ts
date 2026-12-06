@@ -33,7 +33,7 @@ export interface Design {
     jointCount: number;
     /** cut curves of the joints that got no unique locking knob */
     failedCuts: Pt[][];
-    /** cut curves of the knobless joints that break the lock rule */
+    /** cut curves of the knobless joints beside pieces that can move */
     lockCuts: Pt[][];
   };
   colorConflicts: [number, number][];
@@ -278,7 +278,7 @@ function fastPieceResult(sil: Silhouette, p: Project): Pick<PieceResult, 'pieces
     cuts: [],
     failedJoints: [],
     premerge: [],
-    lock: { ok: false, unlocked: [], weak: [], ground: [], knobless: [] },
+    lock: { ok: false, movable: [], knobless: [] },
     proof: {
       ok: false,
       tau: p.proof.tau,

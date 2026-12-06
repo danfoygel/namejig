@@ -9,14 +9,8 @@ import { extractJoints, type Adjacency, type Joint } from './joints';
 import { buildCut, CutContext, drawCut, knobReject, type Knob, type KnobLimits } from './knobs';
 import { invariantBound, makeSig, proveChiral, provePair, type Sig } from '../proof';
 
-export interface LockReport {
-  ok: boolean;
-  unlocked: number[];
-  weak: number[];
-  ground: number[];
-  /** knobless joints long enough to need a knob: each one breaks the rule for a piece beside it */
-  knobless: number[];
-}
+import { lockRule, type LockReport } from './lock';
+export { lockRule, type LockReport };
 
 export interface ProofReport {
   ok: boolean;
@@ -298,7 +292,7 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
     let merges = 0;
     let r = placeAllProved(adj, raw, lim, p.proof.tau, base, 0, (st, f) => progress(st + label, f));
     lap('knobs');
-    let bad = unresolved(r, adj, raw.length, softJoint);
+    let bad = unresolved(r, adj, raw, softJoint);
     while (bad.length && merges < MAX_MERGES) {
       // a merge round that leaves as many failed joints only makes pieces larger: undo it and stop
       const prev = { raw: [...raw], name: [...name], unit: [...unit], adj, r, bad };
@@ -308,7 +302,7 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
       lap('repair');
       r = placeAllProved(adj, raw, lim, p.proof.tau, base, merges, (st, f) => progress(st + label, f));
       lap('knobs');
-      bad = unresolved(r, adj, raw.length, softJoint);
+      bad = unresolved(r, adj, raw, softJoint);
       if (bad.length >= prev.bad.length) {
         ({ raw, name, unit, adj, r, bad } = prev);
         merges--;
@@ -316,7 +310,7 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
       }
     }
     r.proof.merges = merges;
-    vlog.push({ v, merges, ms: Math.round(performance.now() - tv), bad: bad.map((j) => Math.round(j.length * 10) / 10), lock: bad.length ? lockRule(adj, r.knobs, raw.length, softJoint).ok : true, pieces: raw.length });
+    vlog.push({ v, merges, ms: Math.round(performance.now() - tv), bad: bad.map((j) => Math.round(j.length * 10) / 10), lock: lockRule(adj, raw.map((q) => q.outer), r.cuts, r.knobs, minJoint).ok, pieces: raw.length });
     // fewest failed joints; on a tie, the finer layout
     if (!best || bad.length < best.failed || (bad.length === best.failed && raw.length > best.raw.length))
       best = { raw, name, adj, knobs: r.knobs, cuts: r.cuts, proof: r.proof, failed: bad.length, bad: bad.map((j) => j.id), premerge };
@@ -342,8 +336,8 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   progress('Building pieces', 0.95);
   const pieces = assemblePieces(raw, adj, cuts, errors);
 
-  const lock = lockRule(adj, knobs, raw.length, softJoint);
-  if (!lock.ok) errors.push(`Lock rule failed for ${lock.unlocked.length + lock.weak.length} piece(s).`);
+  const lock = lockRule(adj, raw.map((q) => q.outer), cuts, knobs, minJoint);
+  if (!lock.ok) errors.push(`Lock rule failed: ${lock.movable.length} piece(s) can slide or turn into a counter.`);
   proof.ms = performance.now() - t0;
   progress('Done', 1);
   return { raw, pieces, name, joints: adj.joints, knobs, cuts, adj, lock, proof, failedJoints: bad, premerge, errors, warnings };
@@ -377,14 +371,14 @@ export const SOFT_JOINT_FACTOR = 1.5;
 
 /**
  * Failed joints that still need fixing: every long one, and the short ones (soft contacts) that
- * border a piece the lock rule fails for. A short failed joint between locked pieces is fine as a
+ * border a piece that can move (see lock.ts). A short failed joint between held pieces is fine as a
  * plain contact; merging across it would only make pieces needlessly large.
  */
-function unresolved(r: { knobs: (Knob | null)[]; failed: Joint[] }, adj: Adjacency, n: number, softJoint: number): Joint[] {
+function unresolved(r: { knobs: (Knob | null)[]; cuts: Pt[][]; failed: Joint[] }, adj: Adjacency, raw: Shape[], softJoint: number): Joint[] {
   if (!r.failed.length) return [];
-  const lock = lockRule(adj, r.knobs, n, softJoint);
+  const lock = lockRule(adj, raw.map((q) => q.outer), r.cuts, r.knobs);
   if (lock.ok) return r.failed.filter((j) => j.length >= softJoint);
-  const loose = new Set([...lock.unlocked, ...lock.weak]);
+  const loose = new Set(lock.movable);
   return r.failed.filter((j) => j.length >= softJoint || loose.has(j.a) || loose.has(j.b));
 }
 
@@ -524,41 +518,5 @@ function placeAllProved(
   rep.failures = failed.map((j) => ({ kind: 'knob' as const, i: j.id, j: j.id }));
   rep.ok = failed.length === 0;
   return { knobs, cuts: ctx.cur, failed, proof: rep };
-}
-
-export function lockRule(adj: Adjacency, knobs: (Knob | null)[], n: number, minJoint = 0): LockReport {
-  const WALL = 3;
-  const nb: number[][] = Array.from({ length: n }, () => []);
-  for (const j of adj.joints) {
-    if (!knobs[j.id]) continue;
-    nb[j.a].push(j.b);
-    nb[j.b].push(j.a);
-  }
-  const ground: number[] = [];
-  for (let i = 0; i < n; i++) if (adj.wall[i] >= WALL || adj.byPiece[i].length === 0) ground.push(i);
-  const seen = new Uint8Array(n);
-  const q = [...ground];
-  for (const g of ground) seen[g] = 1;
-  while (q.length) {
-    const x = q.pop()!;
-    for (const y of nb[x])
-      if (!seen[y]) {
-        seen[y] = 1;
-        q.push(y);
-      }
-  }
-  const unlocked: number[] = [];
-  for (let i = 0; i < n; i++) if (!seen[i]) unlocked.push(i);
-  // A piece on a counter has nothing holding that edge: it must be held by at least one knob joint.
-  const weak: number[] = [];
-  for (let i = 0; i < n; i++) if (adj.counter[i] > 0.5 && adj.byPiece[i].length > 0 && nb[i].length < 1) weak.push(i);
-  // joints without a knob are always a violation
-  const knobless: number[] = [];
-  for (const j of adj.joints)
-    if (!knobs[j.id] && j.length >= minJoint) {
-      knobless.push(j.id);
-      if (!unlocked.includes(j.a)) weak.push(j.a);
-    }
-  return { ok: !unlocked.length && !weak.length, unlocked, weak: [...new Set(weak)], ground, knobless };
 }
 

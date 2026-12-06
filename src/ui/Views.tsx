@@ -31,7 +31,7 @@ export function DesignView() {
   const [showPremerge, setShowPremerge] = useState(false);
   const [hover, setHover] = useState(-1);
   const r = d.pieceResult;
-  const lockPieces = [...new Set([...r.lock.unlocked, ...r.lock.weak])];
+  const lockPieces = r.lock.movable;
   // fade the pieces while a problem overlay is on, so the highlights stand out
   const dim = (showFailed && r.failedCuts.length > 0) || (showLock && lockPieces.length > 0);
   const palette = p.materials.stock.filter((s) => s.forPieces).map((s) => s.id);
@@ -63,8 +63,8 @@ export function DesignView() {
             <Toggle on={showFailed} set={setShowFailed} color={FAILED} count={r.failedCuts.length} title="Joints that got no unique locking knob">
               no-knob joints
             </Toggle>
-            <Toggle on={showLock} set={setShowLock} color={LOCK} count={lockPieces.length} title="Pieces that fail the lock rule, and the knobless joints that break it">
-              lock-rule pieces
+            <Toggle on={showLock} set={setShowLock} color={LOCK} count={lockPieces.length} title="Pieces that can slide or turn into a counter, and the knobless joints beside them">
+              movable pieces
             </Toggle>
             <Toggle on={showPremerge} set={setShowPremerge} color={PREMERGE} count={r.premerge.length} title="Outlines of the pieces as first partitioned, before any were merged">
               before merging
@@ -357,9 +357,12 @@ export function ProofView() {
       </ul>
       <h3>Lock rule</h3>
       <ul>
-        <li>{r.lock.ok ? 'Every piece is held through knob joints to a piece on the pocket wall, and no piece can slide into a counter.' : 'Violations:'}</li>
-        {r.lock.unlocked.length > 0 && <li class="err">Not connected to the wall: pieces {r.lock.unlocked.map((i) => i + 1).join(', ')}</li>}
-        {r.lock.weak.length > 0 && <li class="err">Counter-side pieces without a knob joint: {r.lock.weak.map((i) => i + 1).join(', ')}</li>}
+        <li>
+          {r.lock.ok
+            ? 'No piece can move: with the pocket wall still, no slide or turn of any piece or group of pieces is possible without pressing into a neighbour or the wall (checked to first order over every cut and wall edge).'
+            : 'Some pieces can move into a counter:'}
+        </li>
+        {r.lock.movable.length > 0 && <li class="err">Can slide or turn (alone or together): pieces {r.lock.movable.map((i) => i + 1).join(', ')}</li>}
       </ul>
       <h3>Method</h3>
       <p class="small">

@@ -17,6 +17,8 @@ export interface Adjacency {
   wall: number[];
   /** per piece: boundary length on a counter (silhouette hole) */
   counter: number[];
+  /** per piece: its edges on the pocket wall, each [from, to] in the direction of the piece's ring */
+  wallSegs: [Pt, Pt][][];
   /** per piece: list of joint ids */
   byPiece: number[][];
   /**
@@ -176,6 +178,7 @@ export function extractJoints(pieces: Shape[], silhouette: Shape[]): Adjacency {
   const joints: Joint[] = [];
   const wall = pieces.map(() => 0);
   const counter = pieces.map(() => 0);
+  const wallSegs: [Pt, Pt][][] = pieces.map(() => []);
   const byPiece: number[][] = pieces.map(() => []);
   const runs: (Run[] | null)[] = pieces.map(() => null);
   const pending: { pi: number; run: Run; other: number }[] = [];
@@ -188,8 +191,10 @@ export function extractJoints(pieces: Shape[], silhouette: Shape[]): Adjacency {
         b = r[(i + 1) % n];
       const len = Math.hypot(b.x - a.x, b.y - a.y);
       const c = classify({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-      if (c === 'wall') wall[pi] += len;
-      else if (c === 'counter') counter[pi] += len;
+      if (c === 'wall') {
+        wall[pi] += len;
+        wallSegs[pi].push([a, b]);
+      } else if (c === 'counter') counter[pi] += len;
     }
     // runs of equal label (cyclic). Start at a label change.
     let start = -1;
@@ -246,7 +251,7 @@ export function extractJoints(pieces: Shape[], silhouette: Shape[]): Adjacency {
     byPiece[j.a].push(j.id);
     byPiece[j.b].push(j.id);
   }
-  return { joints, wall, counter, byPiece, runs, matched };
+  return { joints, wall, counter, wallSegs, byPiece, runs, matched };
 }
 
 export function polyLen(pts: Pt[]): number {
