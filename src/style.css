@@ -347,6 +347,18 @@ table.stock input[type='checkbox'] {
 .viewwrap.sun {
   background: #0f1b26;
 }
+.viewwrap.acrylic {
+  overflow: hidden;
+}
+.scene3d {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  cursor: grab;
+}
+.scene3d:active {
+  cursor: grabbing;
+}
 .viewwrap.layers {
   align-items: center;
   justify-content: center;
@@ -407,4 +419,10 @@ table.stock input[type='checkbox'] {
   height: 10px;
   border-radius: 2px;
   vertical-align: -1px;
+}
+.mincolors {
+  margin: 6px 0;
+}
+.mincolors.short b {
+  color: var(--err);
 }

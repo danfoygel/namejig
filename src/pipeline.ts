@@ -5,7 +5,7 @@ import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/t
 import { arrange, NOMINAL_EM, sizeAndPlace, type Silhouette } from './geom/layout';
 import { buildFrame, type FrameGeom, type Part } from './geom/frame';
 import { fastPieces, makePieces, rawPartition, type PieceResult, type Progress } from './geom/piecing';
-import { colorPieces } from './geom/color';
+import { colorPieces, minColors, type MinColors } from './geom/color';
 import { nest, applyPlacement, type NestResult } from './geom/nest';
 import { offset, shapeArea, shapesBBox, translateShapes } from './geom/clip';
 import { svgDocument, type SvgItem } from './geom/svg';
@@ -33,10 +33,17 @@ export interface Design {
     jointCount: number;
     /** cut curves of the joints that got no unique locking knob */
     failedCuts: Pt[][];
+    /**
+     * cut curves of the other knobless joints: too short for a knob, or short enough to be accepted
+     * as a plain contact while every piece stays locked
+     */
+    plainCuts: Pt[][];
     /** cut curves of the knobless joints beside pieces that can move */
     lockCuts: Pt[][];
   };
   colorConflicts: [number, number][];
+  /** fewest colours that keep touching pieces apart, for this layout */
+  minColors: MinColors;
   nests: { stockId: string; result: NestResult }[];
   partIndex: Record<string, Part>;
   warnings: string[];
@@ -175,7 +182,12 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   const overrides = p.colors.overrideKey === hash(pieceKey) ? p.colors.overrides : {};
   const edges = pr.joints.map((j) => [j.a, j.b] as [number, number]);
   const col = colorPieces(pr.pieces.length, edges, palette, p.colors.seed, overrides);
-  if (col.conflicts.length) warnings.push(`${col.conflicts.length} pair(s) of neighbouring pieces share a colour.`);
+  const need = cached(`mincol|${pieceKey}`, () => minColors(pr.pieces.length, edges));
+  if (col.conflicts.length)
+    warnings.push(
+      `${col.conflicts.length} pair(s) of neighbouring pieces share a colour.` +
+        (palette.length && palette.length < need.k ? ` This layout needs ${need.k} piece colours and only ${palette.length} are marked “for pieces”.` : ''),
+    );
 
   const engrave = engraveShapes(font, p, sil.W, sil.H);
   const frame = buildFrame(p, sil.W, sil.H, sil.shapes, engrave);
@@ -255,9 +267,11 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
       jointCount: edges.length,
       premerge: pr.premerge,
       failedCuts: pr.failedJoints.map((id) => pr.cuts[id]),
+      plainCuts: pr.joints.filter((j) => !pr.knobs[j.id] && !pr.failedJoints.includes(j.id) && pr.cuts[j.id]).map((j) => pr.cuts[j.id]),
       lockCuts: pr.lock.knobless.map((id) => pr.cuts[id]),
     },
     colorConflicts: col.conflicts,
+    minColors: need,
     nests,
     partIndex,
     warnings: [...new Set(warnings)],
@@ -268,13 +282,14 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
 }
 
 /** The shape of a PieceResult for the fast preview: knobbed pieces, nothing proved. */
-function fastPieceResult(sil: Silhouette, p: Project): Pick<PieceResult, 'pieces' | 'name' | 'lock' | 'proof' | 'errors' | 'warnings' | 'joints' | 'cuts' | 'failedJoints' | 'premerge'> {
+function fastPieceResult(sil: Silhouette, p: Project): Pick<PieceResult, 'pieces' | 'name' | 'lock' | 'proof' | 'errors' | 'warnings' | 'joints' | 'knobs' | 'cuts' | 'failedJoints' | 'premerge'> {
   const t0 = performance.now();
   const { pieces, name, joints, knobs, errors } = fastPieces(sil, p);
   return {
     pieces,
     name,
     joints,
+    knobs: [],
     cuts: [],
     failedJoints: [],
     premerge: [],

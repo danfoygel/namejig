@@ -317,7 +317,8 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   const failedIds = bad.map((j) => j.id).filter((id) => failedSet.has(id));
   // Joints that could not take a knob but are short enough to be plain contacts (and the lock rule
   // still holds without them) carry no knob; they cannot interlock, so they are not fits.
-  proof.softContacts = adj.joints.filter((j) => !knobs[j.id] && j.length >= minJoint).length;
+  const failedIdSet = new Set(failedIds);
+  proof.softContacts = adj.joints.filter((j) => !knobs[j.id] && j.length >= minJoint && !failedIdSet.has(j.id)).length;
   if (!failedIds.length) {
     proof.ok = true;
     proof.failures = [];

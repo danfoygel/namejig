@@ -7,6 +7,7 @@ import { migrate } from './state';
 const TABS = [
   ['design', 'Design'],
   ['suncatcher', 'Suncatcher'],
+  ['3d', '3D'],
   ['layers', 'Layers'],
   ['sheets', 'Cut sheets'],
   ['proof', 'Proof'],
