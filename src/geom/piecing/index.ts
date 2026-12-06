@@ -311,15 +311,20 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   proof.variant = v;
   const lock = lockRule(adj, raw.map((q) => q.outer), cuts, knobs, minJoint);
   const vlog = [{ v, merges, ms: Math.round(performance.now() - tv), bad: bad.map((j) => Math.round(j.length * 10) / 10), lock: lock.ok, pieces: raw.length }];
-  const failedIds = bad.map((j) => j.id);
+  // what is left in `bad` may include short joints of loose pieces; only failed knobs count here
+  // (loose pieces are reported by the lock rule)
+  const failedSet = new Set(r.failed.map((j) => j.id));
+  const failedIds = bad.map((j) => j.id).filter((id) => failedSet.has(id));
   // Joints that could not take a knob but are short enough to be plain contacts (and the lock rule
   // still holds without them) carry no knob; they cannot interlock, so they are not fits.
-  const failedSet = new Set(failedIds);
-  proof.softContacts = adj.joints.filter((j) => !knobs[j.id] && j.length >= minJoint && !failedSet.has(j.id)).length;
-  if (!bad.length) {
+  const failedIdSet = new Set(failedIds);
+  proof.softContacts = adj.joints.filter((j) => !knobs[j.id] && j.length >= minJoint && !failedIdSet.has(j.id)).length;
+  if (!failedIds.length) {
     proof.ok = true;
     proof.failures = [];
-  } else errors.push(`${bad.length} joint(s) have no room for a unique locking knob. Try again for another layout, or try larger pieces, a bolder font, or a lower false-fit tolerance.`);
+  } else errors.push(
+      `${failedIds.length} joint(s) got no locking knob that is provably different from every other cut (and from its own mirror image) by the false-fit tolerance τ = ${p.proof.tau} mm. Try again for another layout, or try a lower false-fit tolerance, larger pieces, or a bolder font.`,
+    );
   proof.timing = { ...(proof.timing ?? {}), ...T, rawCount0, repairedCount } as never;
   proof.variants = vlog;
 
@@ -360,16 +365,27 @@ function assemblePieces(raw: Shape[], adj: Adjacency, cuts: Pt[][], errors: stri
 export const SOFT_JOINT_FACTOR = 1.5;
 
 /**
- * Failed joints that still need fixing: every long one, and the short ones (soft contacts) that
- * border a piece that can move (see lock.ts). A short failed joint between held pieces is fine as a
- * plain contact; merging across it would only make pieces needlessly large.
+ * Joints that still need fixing (by merging across them): every long failed joint, and the short
+ * failed ones (soft contacts) that border a piece that can move (see lock.ts). A short failed joint
+ * between held pieces is fine as a plain contact; merging across it would only make pieces
+ * needlessly large. A piece that can move with no failed joint of its own (all its joints too short
+ * for any knob, the rest of its edge on a counter) gives its longest joint, so it is merged into the
+ * neighbour it shares the most with.
  */
 function unresolved(r: { knobs: (Knob | null)[]; cuts: Pt[][]; failed: Joint[] }, adj: Adjacency, raw: Shape[], softJoint: number): Joint[] {
-  if (!r.failed.length) return [];
   const lock = lockRule(adj, raw.map((q) => q.outer), r.cuts, r.knobs);
   if (lock.ok) return r.failed.filter((j) => j.length >= softJoint);
   const loose = new Set(lock.movable);
-  return r.failed.filter((j) => j.length >= softJoint || loose.has(j.a) || loose.has(j.b));
+  const out = r.failed.filter((j) => j.length >= softJoint || loose.has(j.a) || loose.has(j.b));
+  const covered = new Set(out.flatMap((j) => [j.a, j.b]));
+  for (const m of lock.movable) {
+    if (covered.has(m)) continue;
+    const longest = adj.byPiece[m].map((id) => adj.joints[id]).sort((x, y) => y.length - x.length)[0];
+    if (!longest) continue;
+    out.push(longest);
+    covered.add(longest.a).add(longest.b);
+  }
+  return out;
 }
 
 /**
@@ -426,7 +442,13 @@ function placeAllProved(
   const accepted: Accepted[] = [];
   const failed: Joint[] = [];
   const minJ = minJointLen(lim);
-  const order = [...adj.joints].filter((j) => j.length >= minJ).sort((x, y) => x.length - y.length);
+  // The uniqueness proof caps how many knobs fit at all, so spend them on the joints the lock needs
+  // first: long ones (which may not stay plain contacts) and those of pieces on a counter, which
+  // could otherwise slide into it. Shortest first within each group: those have the fewest choices.
+  const critical = (j: Joint) => j.length >= minJ * SOFT_JOINT_FACTOR || adj.counter[j.a] > 0.5 || adj.counter[j.b] > 0.5;
+  const order = [...adj.joints]
+    .filter((j) => j.length >= minJ)
+    .sort((x, y) => Number(critical(y)) - Number(critical(x)) || x.length - y.length);
   const prof = { build: 0, sig: 0, chiral: 0, border: 0 };
   let tick = performance.now();
 
