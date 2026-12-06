@@ -50,6 +50,8 @@ export interface Project {
     crossbar: number; // c: top stop height
     tongue: { count: number; width: number; length: number; slot: number; rootMargin: number; tipGap: number };
     holes: { dia: number; insetX: number; insetY: number };
+    /** narrowest neck of L2 that may hold up a part of the frame; parts hanging by a thinner one are cut away (0 = keep all) */
+    minWeb: number;
   };
   /**
    * splitWords: lay out pieces for each word on its own, so no piece crosses from one word into another.
@@ -90,6 +92,7 @@ export function defaultProject(): Project {
       crossbar: 0.5 * IN,
       tongue: { count: 2, width: 0.6 * IN, length: 0.9 * IN, slot: 1.2, rootMargin: 0.3 * IN, tipGap: 0.6 },
       holes: { dia: 0.16 * IN, insetX: 0.3 * IN, insetY: 0.3 * IN },
+      minWeb: 3,
     },
     piecing: { algorithm: 'stroke', seed: 1, minNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, layout: 0 },
     proof: { tau: 0.5 },

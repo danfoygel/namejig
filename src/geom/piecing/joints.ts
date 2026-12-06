@@ -1,6 +1,6 @@
 // Shared-boundary ("joint") extraction between hole-free piece polygons.
 import type { Pt, Ring, Shape } from '../types';
-import { segDist2 } from '../clip';
+import { pointInShape, segDist2 } from '../clip';
 
 export interface Joint {
   id: number;
@@ -114,7 +114,11 @@ function resolveTJunctions(rings: Ring[]): Ring[] {
   });
 }
 
-export function extractJoints(pieces: Shape[], silhouette: Shape[]): Adjacency {
+/**
+ * `voids`: regions beside the silhouette's outer ring where the frame has been cut away. An outer
+ * edge inside one holds nothing, so it counts as a counter edge, not a wall.
+ */
+export function extractJoints(pieces: Shape[], silhouette: Shape[], voids: Shape[] = []): Adjacency {
   const rings = resolveTJunctions(pieces.map((p) => p.outer));
   const segs: { a: Pt; b: Pt; piece: number }[] = [];
   const hash = new SegHash(1.5);
@@ -172,6 +176,7 @@ export function extractJoints(pieces: Shape[], silhouette: Shape[]): Adjacency {
         best = silSegs[k].hole ? 'counter' : 'wall';
       }
     }
+    if (best === 'wall' && voids.some((v) => pointInShape(m, v))) return 'counter';
     return best;
   };
 

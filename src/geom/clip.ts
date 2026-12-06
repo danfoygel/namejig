@@ -69,10 +69,10 @@ export function difference(a: Shape[], b: Shape[]): Shape[] {
   return exec(ClipperLib.ClipType.ctDifference, shapesToIPaths(a), shapesToIPaths(b));
 }
 
-/** Offset (positive grows) with round joins. */
-export function offset(shapes: Shape[], delta: number): Shape[] {
+/** Offset (positive grows) with round joins; `arcTol` is the chord error on them, in mm. */
+export function offset(shapes: Shape[], delta: number, arcTol = ARC_TOL / SCALE): Shape[] {
   if (Math.abs(delta) < 1e-9) return shapes;
-  const co = new ClipperLib.ClipperOffset(2, ARC_TOL);
+  const co = new ClipperLib.ClipperOffset(2, arcTol * SCALE);
   co.AddPaths(shapesToIPaths(shapes), ClipperLib.JoinType.jtRound, ClipperLib.EndType.etClosedPolygon);
   const tree = new ClipperLib.PolyTree();
   co.Execute(tree, delta * SCALE);
@@ -80,8 +80,8 @@ export function offset(shapes: Shape[], delta: number): Shape[] {
 }
 
 /** Morphological opening: removes features thinner than `width`. */
-export function opening(shapes: Shape[], width: number): Shape[] {
-  return offset(offset(shapes, -width / 2), width / 2);
+export function opening(shapes: Shape[], width: number, arcTol?: number): Shape[] {
+  return offset(offset(shapes, -width / 2, arcTol), width / 2, arcTol);
 }
 
 export function ringArea(r: Ring): number {

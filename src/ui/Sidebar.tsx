@@ -232,6 +232,15 @@ export function Sidebar() {
         <Len label="L2 overhang (o)" value={p.frame.overhang} min={1} onChange={(v) => update((q) => void (q.frame.overhang = v))} />
         <Len label="Cover strip (s)" value={p.frame.strip} min={1} onChange={(v) => update((q) => void (q.frame.strip = v))} />
         <Len label="Top stop" value={p.frame.crossbar} min={3} onChange={(v) => update((q) => void (q.frame.crossbar = v))} />
+        <Num
+          label="Min frame neck"
+          unit="mm"
+          value={p.frame.minWeb}
+          step={0.5}
+          min={0}
+          onChange={(v) => update((q) => void (q.frame.minWeb = v))}
+          title="Parts of L2 that hang off the rest of the frame by a neck thinner than this would snap off, so they are cut away and left empty (0 keeps them)"
+        />
         <div class="label">Spring tongues</div>
         <Num label="Count" value={p.frame.tongue.count} step={1} min={0} max={6} onChange={(v) => update((q) => void (q.frame.tongue.count = Math.round(v)))} />
         <Len label="Width" value={p.frame.tongue.width} min={3} onChange={(v) => update((q) => void (q.frame.tongue.width = v))} />
