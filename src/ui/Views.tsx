@@ -264,23 +264,17 @@ export function ProofView() {
       <h3>Global uniqueness (no false fits, flipped or not)</h3>
       <ul>
         <li>
-          Knobs placed: <b>{pr.knobs}</b> on {r.jointCount} joints ({r.jointCount - pr.knobs} short straight contacts carry no knob and cannot interlock
+          Knobs placed: <b>{pr.knobs}</b> on {r.jointCount} joints ({r.jointCount - pr.knobs} short contacts carry no knob and cannot interlock
           {pr.softContacts
             ? `; ${pr.softContacts} of them ${pr.softContacts === 1 ? 'has' : 'have'} no room for a unique knob and ${pr.softContacts === 1 ? 'is' : 'are'} accepted because every piece is still locked`
             : ''}).
         </li>
+        <li>Every cut between two pieces is a classic jigsaw edge on a gently bowed line; cuts long enough to lock carry one tab. False-fit tolerance τ = {pr.tau} mm.</li>
         <li>
-          Knob seat tolerance τ<sub>knob</sub> = {pr.tauKnob} mm; border tolerance τ = {pr.tau} mm.
+          Proved at run time: {pr.jointPairs} cut pairs ({pr.jointByInvariant} by invariants, {pr.jointByBnb} by branch-and-bound) and {pr.chiralChecked} self-flip checks.
         </li>
         <li>
-          {pr.libraryKnobs ?? 0} knobs are exact shapes from the certified library (proved pairwise distinct and non-symmetric at τ = {pr.libraryTau} mm when it was built):{' '}
-          {pr.libraryPairs} pairs + {pr.libraryChiral} self-flips covered by that proof.
-        </li>
-        <li>
-          Proved at run time: {pr.pairsChecked} knob pairs ({pr.byInvariant} by invariants, {pr.byBnb} by branch-and-bound), {pr.chiralChecked} self-flip checks, {pr.jointPairs} border-shape pairs ({pr.jointByInvariant} by invariants).
-        </li>
-        <li>
-          Branch-and-bound evaluations: {pr.evals.toLocaleString()} · candidate knobs tried: {pr.redraws} · layout variant {(pr.variant ?? 0) + 1} · merges {pr.merges}
+          Branch-and-bound evaluations: {pr.evals.toLocaleString()} · candidate cuts tried: {pr.redraws} · layout variant {(pr.variant ?? 0) + 1} · merges {pr.merges}
         </li>
         {!pr.ok && <li class="err">Unproved joints: {pr.failures.length}</li>}
       </ul>
@@ -292,7 +286,7 @@ export function ProofView() {
       </ul>
       <h3>Method</h3>
       <p class="small">
-        A false fit means some rigid motion (rotation, translation, optionally a flip) brings one knob within τ of another socket (Hausdorff distance), or one whole border within τ of another. Each pair is proved apart either by
+        A false fit means some rigid motion (rotation, translation, optionally a flip) brings one whole cut (curve plus knob) within τ of another cut, or of its own mirror image (Hausdorff distance). Each pair is proved apart either by
         rotation/flip-invariant bounds (diameter, convex-hull width and perimeter are Lipschitz in Hausdorff distance), or by an exhaustive branch-and-bound over all motions with
         rigorous error bounds (distance-field discretisation, sampling and cell size are all subtracted). Anything not proved is treated as a failure and redrawn.
       </p>

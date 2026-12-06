@@ -1,16 +1,12 @@
 // Orchestrates: seeds -> Voronoi partition -> repair -> knobs -> uniqueness proof -> final pieces -> lock rule.
 import type { Project } from '../../model';
 import type { Pt, Shape } from '../types';
-import { cleanShapes, difference, intersect, rect, ringArea, shapeArea, shapesBBox, union, centroid } from '../clip';
+import { cleanShapes, intersect, rect, shapeArea, shapesBBox, union, centroid } from '../clip';
 import { Rng } from '../rng';
 import type { Silhouette } from '../layout';
 import { makeSeeds, voronoiCells } from './seeds';
 import { extractJoints, type Adjacency, type Joint } from './joints';
-import { buildKnob, drawParams, knobReject, outlineDistance, shrinkParams, type Knob, type KnobLimits, type KnobParams } from './knobs';
-import libraryJson from '../../data/knobs.json';
-import type { KnobLibrary } from './library';
-
-const LIBRARY = libraryJson as unknown as KnobLibrary;
+import { buildCut, CutContext, drawCut, knobReject, type Knob, type KnobLimits } from './knobs';
 import { invariantBound, makeSig, proveChiral, provePair, type Sig } from '../proof';
 
 export interface LockReport {
@@ -22,14 +18,15 @@ export interface LockReport {
 
 export interface ProofReport {
   ok: boolean;
+  /** false-fit tolerance for whole cut curves, mm */
   tau: number;
   knobs: number;
-  pairsChecked: number;
-  byInvariant: number;
-  byBnb: number;
-  chiralChecked: number;
+  /** cut pairs proved distinct (any rotation, translation or flip) */
   jointPairs: number;
   jointByInvariant: number;
+  jointByBnb: number;
+  /** cuts proved not to match their own mirror image */
+  chiralChecked: number;
   evals: number;
   redraws: number;
   failures: { kind: 'knob' | 'joint' | 'chiral'; i: number; j: number }[];
@@ -37,14 +34,9 @@ export interface ProofReport {
   softContacts?: number;
   variants?: { v: number; merges: number; ms: number; bad: number[]; lock: boolean }[];
   ms: number;
-  rejects: { geometry: number; collision: number; chiral: number; knob: number; border: number };
+  rejects: { geometry: number; chiral: number; border: number };
   merges: number;
   variant?: number;
-  tauKnob?: number;
-  libraryKnobs?: number;
-  libraryPairs: number;
-  libraryChiral: number;
-  libraryTau?: number;
   failInfo?: Record<string, unknown>;
   timing?: Record<string, number>;
 }
@@ -55,6 +47,8 @@ export interface PieceResult {
   name: number[];
   joints: Joint[];
   knobs: (Knob | null)[];
+  /** final cut curve per joint (from joint.pts[0] to its last point) */
+  cuts: Pt[][];
   adj: Adjacency;
   lock: LockReport;
   proof: ProofReport;
@@ -214,7 +208,7 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   // re-seed the partition (the user's seed picks the first variant, so results stay reproducible).
   const VARIANTS = 6;
   const MAX_MERGES = 3;
-  let best: { raw: Shape[]; name: number[]; adj: Adjacency; knobs: (Knob | null)[]; proof: ProofReport; failed: number } | null = null;
+  let best: { raw: Shape[]; name: number[]; adj: Adjacency; knobs: (Knob | null)[]; cuts: Pt[][]; proof: ProofReport; failed: number } | null = null;
   const vlog: { v: number; merges: number; ms: number; bad: number[]; lock: boolean }[] = [];
   let rawCount0 = 0,
     repairedCount = 0;
@@ -229,7 +223,7 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
     repairedCount = raw.length;
     const base = new Rng((p.piecing.seed + v * 7) * 104729 + 3);
     let merges = 0;
-    let r = placeAllProved(adj, raw, lim, { knob: p.proof.tauKnob, border: p.proof.tau }, base, 0, (st, f) => progress(`${st} · layout ${v + 1}`, f));
+    let r = placeAllProved(adj, raw, lim, p.proof.tau, base, 0, (st, f) => progress(`${st} · layout ${v + 1}`, f));
     lap('knobs');
     let bad = unresolved(r, adj, raw.length, softJoint);
     while (bad.length && merges < MAX_MERGES) {
@@ -237,19 +231,19 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
       merges++;
       adj = repair(raw, name, sil, p, minJoint, stuck);
       lap('repair');
-      r = placeAllProved(adj, raw, lim, { knob: p.proof.tauKnob, border: p.proof.tau }, base, merges, (st, f) => progress(`${st} · layout ${v + 1}`, f));
+      r = placeAllProved(adj, raw, lim, p.proof.tau, base, merges, (st, f) => progress(`${st} · layout ${v + 1}`, f));
       lap('knobs');
       bad = unresolved(r, adj, raw.length, softJoint);
     }
     r.proof.merges = merges;
     vlog.push({ v, merges, ms: Math.round(performance.now() - tv), bad: bad.map((j) => Math.round(j.length * 10) / 10), lock: bad.length ? lockRule(adj, r.knobs, raw.length, softJoint).ok : true });
-    if (!best || bad.length < best.failed) best = { raw, name, adj, knobs: r.knobs, proof: r.proof, failed: bad.length };
+    if (!best || bad.length < best.failed) best = { raw, name, adj, knobs: r.knobs, cuts: r.cuts, proof: r.proof, failed: bad.length };
     if (!bad.length) {
       best.proof.variant = v;
       break;
     }
   }
-  const { raw, name, adj, knobs, proof } = best!;
+  const { raw, name, adj, knobs, cuts, proof } = best!;
   // Joints that could not take a knob but are short enough to be plain contacts (and the lock rule
   // still holds without them) carry no knob; they cannot interlock, so they are not fits.
   proof.softContacts = adj.joints.filter((j) => !knobs[j.id] && j.length >= minJoint).length;
@@ -264,15 +258,19 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
 
   // ---- final pieces ----
   progress('Building pieces', 0.95);
+  // Each piece's ring, rebuilt from its runs with every joint replaced by its cut curve. Neighbours
+  // share the exact same points along each cut, so the pieces tile the silhouette with no gaps.
   const pieces: Shape[] = raw.map((r, i) => {
-    // each knob plus a thin bridge back into its owner, so the union never splits on a micron gap
-    // Rings are normalised to positive orientation: Clipper's non-zero rule would cancel overlaps of opposite winding.
-    const own = knobs.filter((k): k is Knob => !!k && k.owner === i).flatMap((k) => [ccw(k.region), ccw(knobBridge(k))]);
-    const inc = knobs.filter((k): k is Knob => !!k && k.receiver === i).map((k) => ccw(k.region));
-    let s = own.length ? union([r], own) : [r];
-    if (inc.length) s = difference(s, inc);
-    s = cleanShapes(s).filter((q) => shapeArea(q) > 0.05);
-    if (s.length !== 1) errors.push(`Piece ${i + 1} came out in ${s.length} parts.`);
+    const runs = adj.runs[i];
+    if (!runs) return r;
+    const ring: Pt[] = [];
+    for (const run of runs) {
+      let pts = run.joint >= 0 ? cuts[run.joint] : run.pts;
+      if (run.rev) pts = [...pts].reverse();
+      for (let k = 0; k + 1 < pts.length; k++) ring.push(pts[k]);
+    }
+    const s = cleanShapes(union([{ outer: ring, holes: [] }])).filter((q) => shapeArea(q) > 0.05);
+    if (s.length !== 1 || s[0].holes.length) errors.push(`Piece ${i + 1} came out in ${s.length} parts.`);
     return s.sort((x, y) => shapeArea(y) - shapeArea(x))[0] ?? r;
   });
 
@@ -290,7 +288,7 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   if (!lock.ok) errors.push(`Lock rule failed for ${lock.unlocked.length + lock.weak.length} piece(s).`);
   proof.ms = performance.now() - t0;
   progress('Done', 1);
-  return { raw, pieces, name, joints: adj.joints, knobs, adj, lock, proof, errors, warnings };
+  return { raw, pieces, name, joints: adj.joints, knobs, cuts, adj, lock, proof, errors, warnings };
 }
 
 /**
@@ -306,31 +304,6 @@ function unresolved(r: { knobs: (Knob | null)[]; failed: Joint[] }, adj: Adjacen
   return lockRule(adj, r.knobs, n, softJoint).ok ? [] : r.failed;
 }
 
-export const ccw = (r: Pt[]): Shape => ({ outer: ringArea(r) < 0 ? [...r].reverse() : r, holes: [] });
-
-/**
- * A small patch straddling the middle of the knob's base chord (±0.4 mm across, 80% of the neck
- * wide). It overlaps both the knob and the owner by real area, so the union never relies on
- * exactly shared edges (which Clipper may leave as two touching polygons).
- */
-export function knobBridge(k: Knob): Pt[] {
-  const P0 = k.outline[0],
-    P1 = k.outline[k.outline.length - 1];
-  const len = Math.hypot(P1.x - P0.x, P1.y - P0.y) || 1;
-  const ux = (P1.x - P0.x) / len,
-    uy = (P1.y - P0.y) / len;
-  const cx = (P0.x + P1.x) / 2,
-    cy = (P0.y + P1.y) / 2;
-  const a = 0.4 * k.params.neck,
-    d = 0.4;
-  return [
-    { x: cx - ux * a - uy * d, y: cy - uy * a + ux * d },
-    { x: cx + ux * a - uy * d, y: cy + uy * a + ux * d },
-    { x: cx + ux * a + uy * d, y: cy + uy * a - ux * d },
-    { x: cx - ux * a + uy * d, y: cy - uy * a - ux * d },
-  ];
-}
-
 /** Joints shorter than this are incidental straight contacts: no knob, no locking role. */
 export function minJointLen(lim: KnobLimits): number {
   return Math.max(8, 2 * (lim.minNeck / 2 + 1.6) + 2 * lim.minWall);
@@ -341,172 +314,100 @@ function emptyProof(tau: number): ProofReport {
     ok: true,
     tau,
     knobs: 0,
-    pairsChecked: 0,
-    byInvariant: 0,
-    byBnb: 0,
-    chiralChecked: 0,
     jointPairs: 0,
     jointByInvariant: 0,
+    jointByBnb: 0,
+    chiralChecked: 0,
     evals: 0,
     redraws: 0,
     failures: [],
     ms: 0,
-    rejects: { geometry: 0, collision: 0, chiral: 0, knob: 0, border: 0 },
+    rejects: { geometry: 0, chiral: 0, border: 0 },
     merges: 0,
-    libraryPairs: 0,
-    libraryChiral: 0,
-    libraryTau: LIBRARY.tau,
   };
 }
 
-
 interface Accepted {
-  k: Knob;
+  joint: number;
   sig: Sig;
-  jsig: Sig;
 }
 
+/**
+ * Curve every joint. Joints of at least minJoint get a knob, and their whole cut is proved distinct
+ * from every other knobbed cut (any rotation, translation or flip) and from its own mirror image.
+ * Remaining joints get a gently bowed edge with no tab (they are not fits, so they need no proof).
+ */
 function placeAllProved(
   adj: Adjacency,
   raw: Shape[],
   lim: KnobLimits,
-  tau: { knob: number; border: number },
+  tau: number,
   base: Rng,
   attempt: number,
   progress: Progress,
-): { knobs: (Knob | null)[]; failed: Joint[]; proof: ProofReport } {
-  const rep = emptyProof(tau.border);
-  rep.tauKnob = tau.knob;
+): { knobs: (Knob | null)[]; cuts: Pt[][]; failed: Joint[]; proof: ProofReport } {
+  const rep = emptyProof(tau);
   const stats = { evals: 0 };
   const knobs: (Knob | null)[] = adj.joints.map(() => null);
-  const into: Pt[][][] = raw.map(() => []);
+  const ctx = new CutContext(adj, raw, lim);
   const accepted: Accepted[] = [];
   const failed: Joint[] = [];
   const minJ = minJointLen(lim);
   const order = [...adj.joints].filter((j) => j.length >= minJ).sort((x, y) => x.length - y.length);
-  const prof = { build: 0, coll: 0, sig: 0, chiral: 0, pair: 0, border: 0 };
-  // Library knobs usable under the current limits, in a seeded random order.
-  const lib = LIBRARY;
-  const libOk = tau.knob <= lib.tau - 0.02;
-  const pool: number[] = [];
-  if (libOk)
-    lib.knobs.forEach((k, i) => {
-      if (k.neck >= lim.minNeck && k.stem >= lim.minWall + 0.3) pool.push(i);
-    });
-  const prng = base.fork(attempt * 13 + 1);
-  for (let i = pool.length - 1; i > 0; i--) {
-    const r = prng.int(i + 1);
-    [pool[i], pool[r]] = [pool[r], pool[i]];
-  }
-  const used = new Set<number>();
+  const prof = { build: 0, sig: 0, chiral: 0, border: 0 };
   let tick = performance.now();
 
-  /** Proves candidate k against all accepted knobs; returns false on the first unproved pair. */
-  const certify = (k: Knob, sig: Sig): Sig | null => {
-    // Tallies are committed only for accepted knobs, so the report counts the final certificate.
-    const c = { chiral: 0, libChiral: 0, libPairs: 0, pairs: 0, inv: 0, bnb: 0, joint: 0, jointInv: 0 };
-    // knob seat (1)+(2): library-exact pairs are certified by the library proof
-    if (!(k.exact && k.lib !== undefined)) {
-      c.chiral++;
-      const t1 = performance.now();
-      const chi = proveChiral(sig, tau.knob, stats).ok;
-      prof.chiral += performance.now() - t1;
-      if (!chi) {
-        rep.rejects.chiral++;
-        return null;
-      }
-    } else c.libChiral++;
-    const others = [...accepted].sort((x, y) => invariantBound(sig, y.sig) - invariantBound(sig, x.sig));
+  /** Proves a cut against its mirror image and all accepted cuts; null on the first unproved pair. */
+  const certify = (sig: Sig): boolean => {
+    let t1 = performance.now();
+    const chi = proveChiral(sig, tau, stats).ok;
+    prof.chiral += performance.now() - t1;
+    if (!chi) {
+      rep.rejects.chiral++;
+      return false;
+    }
+    t1 = performance.now();
+    const c = { pairs: 0, inv: 0, bnb: 0 };
+    const others = [...accepted].sort((x, y) => invariantBound(sig, x.sig) - invariantBound(sig, y.sig));
     for (const o of others) {
-      if (k.exact && k.lib !== undefined && o.k.exact && o.k.lib !== undefined) {
-        c.libPairs++;
-        continue;
-      }
-      const t1 = performance.now();
-      const r = provePair(sig, o.sig, tau.knob, true, stats);
-      prof.pair += performance.now() - t1;
+      const r = provePair(sig, o.sig, tau, true, stats);
       if (!r.ok) {
-        rep.rejects.knob++;
-        return null;
+        rep.rejects.border++;
+        prof.border += performance.now() - t1;
+        return false;
       }
       c.pairs++;
       if (r.method === 'invariant') c.inv++;
       else c.bnb++;
     }
-    // border shape (3)
-    const jsig = makeSig(k.curve, false);
-    const t2 = performance.now();
-    for (const o of accepted) {
-      const r = provePair(jsig, o.jsig, tau.border, true, stats);
-      if (!r.ok) {
-        rep.rejects.border++;
-        prof.border += performance.now() - t2;
-        return null;
-      }
-      c.joint++;
-      if (r.method === 'invariant') c.jointInv++;
-    }
-    prof.border += performance.now() - t2;
-    rep.chiralChecked += c.chiral;
-    rep.libraryChiral += c.libChiral;
-    rep.libraryPairs += c.libPairs;
-    rep.pairsChecked += c.pairs;
-    rep.byInvariant += c.inv;
-    rep.byBnb += c.bnb;
-    rep.jointPairs += c.joint;
-    rep.jointByInvariant += c.jointInv;
-    return jsig;
-  };
-
-  const tryParams = (j: Joint, params: KnobParams, fixed: boolean, libIdx?: number): boolean => {
-    let t0 = performance.now();
-    const k = buildKnob(j, params, raw, lim, fixed);
-    prof.build += performance.now() - t0;
-    if (!k) {
-      rep.rejects.geometry++;
-      return false;
-    }
-    t0 = performance.now();
-    const coll = into[k.receiver].some((o) => outlineDistance(k.outline, o) < lim.minWall);
-    prof.coll += performance.now() - t0;
-    if (coll) {
-      rep.rejects.collision++;
-      return false;
-    }
-    k.lib = libIdx;
-    t0 = performance.now();
-    const sig = makeSig(k.region, true);
-    prof.sig += performance.now() - t0;
-    const jsig = certify(k, sig);
-    if (!jsig) return false;
-    knobs[j.id] = k;
-    into[k.receiver].push(k.outline);
-    accepted.push({ k, sig, jsig });
-    if (libIdx !== undefined) used.add(libIdx);
+    prof.border += performance.now() - t1;
+    rep.chiralChecked++;
+    rep.jointPairs += c.pairs;
+    rep.jointByInvariant += c.inv;
+    rep.jointByBnb += c.bnb;
     return true;
   };
 
+  const TRIES = 48;
   order.forEach((j, idx) => {
     for (const kk in knobReject) delete knobReject[kk];
     const rng = base.fork(j.id * 31 + attempt * 7919);
-    // 1. certified library shapes that fit this joint
-    let tries = 0;
-    for (const li of pool) {
-      if (used.has(li) || tries >= 80) continue;
-      const L = lib.knobs[li];
-      const reach = Math.max(L.aL, L.aR) + Math.abs(L.lean) + lim.minWall + 0.3;
-      if (reach > j.length / 2) continue;
-      tries++;
+    for (let t = 0; t < TRIES && !knobs[j.id]; t++) {
       rep.redraws++;
-      const params: KnobParams = { ...L, pos: rng.sign() * rng.range(0.03, 0.2), flipSide: rng.next() < 0.5 };
-      if (tryParams(j, params, true, li)) break;
-    }
-    // 2. fallback: fresh random shapes, proved at run time
-    for (let t = 0; !knobs[j.id] && t < 60; t++) {
-      let params = drawParams(rng, lim, j.length);
-      if (t > 25) params = shrinkParams(params, lim, Math.max(0.6, 1 - (t - 25) * 0.01));
-      rep.redraws++;
-      tryParams(j, params, false);
+      let t0 = performance.now();
+      const cut = buildCut(j, drawCut(rng, lim, j.length, true, Math.max(0, (t - 12) / 30)), ctx);
+      prof.build += performance.now() - t0;
+      if (!cut) {
+        rep.rejects.geometry++;
+        continue;
+      }
+      t0 = performance.now();
+      const sig = makeSig(cut.curve, false);
+      prof.sig += performance.now() - t0;
+      if (!certify(sig)) continue;
+      knobs[j.id] = cut.knob;
+      ctx.cur[j.id] = cut.curve;
+      accepted.push({ joint: j.id, sig });
     }
     if (!knobs[j.id]) {
       failed.push(j);
@@ -517,13 +418,24 @@ function placeAllProved(
       progress(`Placing & proving knobs (${idx + 1}/${order.length})`, 0.1 + 0.8 * ((idx + 1) / order.length));
     }
   });
+  // knobless joints: a gentle bow if it fits, else straight
+  for (const j of adj.joints) {
+    if (knobs[j.id]) continue;
+    const rng = base.fork(j.id * 53 + attempt * 104723 + 5);
+    for (let t = 0; t < 8; t++) {
+      const cut = buildCut(j, drawCut(rng, lim, j.length, false, t / 8), ctx);
+      if (cut) {
+        ctx.cur[j.id] = cut.curve;
+        break;
+      }
+    }
+  }
   rep.knobs = accepted.length;
-  rep.libraryKnobs = accepted.filter((a) => a.k.exact && a.k.lib !== undefined).length;
   rep.timing = prof;
   rep.evals = stats.evals;
   rep.failures = failed.map((j) => ({ kind: 'knob' as const, i: j.id, j: j.id }));
   rep.ok = failed.length === 0;
-  return { knobs, failed, proof: rep };
+  return { knobs, cuts: ctx.cur, failed, proof: rep };
 }
 
 export function lockRule(adj: Adjacency, knobs: (Knob | null)[], n: number, minJoint = 0): LockReport {
@@ -559,3 +471,4 @@ export function lockRule(adj: Adjacency, knobs: (Knob | null)[], n: number, minJ
     }
   return { ok: !unlocked.length && !weak.length, unlocked, weak: [...new Set(weak)], ground };
 }
+

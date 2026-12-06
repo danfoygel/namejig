@@ -8,8 +8,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "fonts": "node scripts/fetch-fonts.mjs",
-    "knob-library": "NJ_GEN_LIBRARY=1 vitest run tests/library.gen.test.ts"
+    "fonts": "node scripts/fetch-fonts.mjs"
   },
   "dependencies": {
     "@preact/signals": "^2.11.4",

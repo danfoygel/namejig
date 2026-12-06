@@ -52,8 +52,8 @@ export interface Project {
     holes: { dia: number; insetX: number; insetY: number };
   };
   piecing: { algorithm: Algorithm; seed: number; minNeck: number; minWall: number };
-  /** false-fit tolerances (mm): knob seated in a socket, and whole border shape */
-  proof: { tau: number; tauKnob: number };
+  /** false-fit tolerance (mm) for whole cut curves between pieces */
+  proof: { tau: number };
   fit: { kerf: number; pieceGap: number; pocketGap: number; slideGap: number };
   colors: { seed: number; overrides: Record<string, string>; overrideKey: string };
   materials: {
@@ -87,7 +87,7 @@ export function defaultProject(): Project {
       holes: { dia: 0.16 * IN, insetX: 0.3 * IN, insetY: 0.3 * IN },
     },
     piecing: { algorithm: 'stroke', seed: 1, minNeck: 3, minWall: 1.6 },
-    proof: { tau: 0.75, tauKnob: 0.5 },
+    proof: { tau: 0.75 },
     fit: { kerf: 0.18, pieceGap: 0.1, pocketGap: 0.1, slideGap: 0.4 },
     colors: { seed: 1, overrides: {}, overrideKey: '' },
     materials: {

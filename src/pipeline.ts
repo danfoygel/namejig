@@ -28,9 +28,8 @@ export interface Design {
   algorithmThumbs: { alg: string; pieces: Shape[] }[];
   frame: FrameGeom;
   pieces: PieceView[];
-  knobs: { region: Pt[]; owner: number }[];
   pieceKey: string;
-  pieceResult: Omit<PieceResult, 'raw' | 'pieces' | 'knobs' | 'adj' | 'joints'> & { jointCount: number };
+  pieceResult: Omit<PieceResult, 'raw' | 'pieces' | 'knobs' | 'cuts' | 'adj' | 'joints'> & { jointCount: number };
   colorConflicts: [number, number][];
   nests: { stockId: string; result: NestResult }[];
   partIndex: Record<string, Part>;
@@ -207,7 +206,6 @@ export async function computeDesign(p: Project, progress: Progress = () => {}): 
     algorithmThumbs,
     frame,
     pieces: pr.pieces.map((s, i) => ({ shape: s, color: col.colors[i], name: pr.name[i] })),
-    knobs: pr.knobs.filter((k) => !!k).map((k) => ({ region: k!.region, owner: k!.owner })),
     pieceKey: hash(pieceKey),
     pieceResult: { name: pr.name, lock: pr.lock, proof: pr.proof, errors: pr.errors, warnings: pr.warnings, jointCount: pr.joints.length },
     colorConflicts: col.conflicts,

@@ -3,10 +3,10 @@ import type { Pt, Shape } from './types';
 import { buildFrame } from './frame';
 import { circle, difference, intersect, offset, rect, shapesBBox, translateShapes } from './clip';
 import { svgDocument, type SvgItem } from './svg';
-import { localOutline, type KnobParams } from './piecing/knobs';
-import libraryJson from '../data/knobs.json';
+import { classicEdge, type CutParams } from './piecing/knobs';
 
-const KNOB = (libraryJson as unknown as { knobs: KnobParams[] }).knobs[0];
+/** A classic jigsaw edge with a typical tab (tab unit 2.6 mm: about a 4 mm neck). */
+const EDGE: CutParams = { tab: { T: 2.6, b: 0.4, c: 0.3, d: -0.4, h: 2.25, v: 3 }, a: 0.6, e: -0.4, p: 0, q: 0, flipSide: false };
 
 /** Offsets tried around the current pocket clearance, in mm. */
 export const COUPON_POCKET_DELTAS = [-0.05, 0, 0.05, 0.1];
@@ -87,10 +87,10 @@ function block(cut: Shape[], score: Pt[][], engrave: Shape[], label: string): Bl
   return { cut, score, engrave, label, x0: bb.minX, y0: bb.minY, w: bb.maxX - bb.minX, h: bb.maxY - bb.minY };
 }
 
-/** An S×S square split down the middle by a library knob joint. */
+/** An S×S square split down the middle by a knob joint. */
 function knobPair(S: number): [Shape[], Shape[]] {
   const h = S / 2;
-  const curve = localOutline(KNOB, h).map((u): Pt => ({ x: h + u.y, y: h + u.x }));
+  const curve = classicEdge(S, EDGE).pts.map((u): Pt => ({ x: h + u.y, y: u.x }));
   const sq = [rect(0, 0, S, S)];
   const leftPoly: Shape = { outer: [{ x: -1, y: -1 }, { x: h, y: -1 }, ...curve, { x: h, y: S + 1 }, { x: -1, y: S + 1 }], holes: [] };
   const left = intersect(sq, [leftPoly]);
