@@ -1,7 +1,7 @@
 // Frame / cover parts. Body coords: L1 occupies [0,W]x[0,H].
 import type { Project } from '../model';
 import type { Pt, Shape } from './types';
-import { circle, difference, offset, rect, union } from './clip';
+import { circle, difference, intersect, offset, opening, rect, shapeArea, shapesArea, union } from './clip';
 
 export type Role = 'L1' | 'L2' | 'L3' | 's3b' | 's3c' | 'piece';
 
@@ -27,15 +27,64 @@ export interface FrameGeom {
   holes: Pt[];
 }
 
-export function buildFrame(p: Project, W: number, H: number, pocket: Shape[], engraveShapes: Shape[]): FrameGeom {
-  const { overhang: o, strip: s, crossbar: c, tongue: t, holes: hp } = p.frame;
-  const g = p.fit.slideGap;
-  const overrun = t.tipGap + t.length + t.rootMargin;
+export interface L2Geom {
+  /** L2 material */
+  region: Shape[];
+  /**
+   * Parts of the frame that would hang off the rest by a neck thinner than `frame.minWeb`. They are
+   * cut away with the pocket and left empty, so (like counters) they hold no piece in place.
+   */
+  dropped: Shape[];
+  holes: Pt[];
+  holeShapes: Shape[];
+}
+
+/** L2: the body less the pocket and hanging holes, less any part that hangs by a thin neck. */
+export function buildL2(p: Project, W: number, H: number, pocket: Shape[]): L2Geom {
+  const o = p.frame.overhang,
+    hp = p.frame.holes;
   const holes: Pt[] = [
     { x: hp.insetX, y: hp.insetY },
     { x: W - hp.insetX, y: hp.insetY },
   ];
   const holeShapes: Shape[] = holes.map((h) => ({ outer: circle(h.x, h.y, hp.dia / 2, 72), holes: [] }));
+  // pocket = silhouette outer rings (counters stay empty: their islands are scrap).
+  const pocketFilled: Shape[] = union(pocket.map((sh) => ({ outer: sh.outer, holes: [] })));
+  const pocketCut = offset(pocketFilled, p.fit.pocketGap);
+  const full = difference([rect(-o, 0, W + 2 * o, H)], [...pocketCut, ...holeShapes]);
+  const dropped = flimsyParts(full, p.frame.minWeb ?? 0);
+  return { region: dropped.length ? difference(full, dropped) : full, dropped, holes, holeShapes };
+}
+
+/**
+ * The parts of `region` not reachable from its main body through material at least `w` wide.
+ * A morphological opening at `w` splits the region at every neck thinner than `w`; its largest
+ * component is the main body. Each other component is cut off where it comes within w/2 of the
+ * main body (so the neck goes with it), and anything left that no longer touches the main body
+ * goes too. Sharp tips of the main body are thin but reach no island, so they stay.
+ */
+function flimsyParts(region: Shape[], w: number): Shape[] {
+  if (!(w > 0) || !region.length) return [];
+  const open = opening(region, w);
+  if (open.length < 2) return [];
+  let main = 0;
+  open.forEach((s, i) => {
+    if (shapeArea(s) > shapeArea(open[main])) main = i;
+  });
+  const body = [open[main]];
+  const islands = open.filter((_, i) => i !== main);
+  const touches = (a: Shape, b: Shape[]) => shapesArea(intersect([a], b)) > 1e-6;
+  const cut = difference(region, offset(body, w / 2 + 0.01)).filter((c) => touches(c, islands));
+  if (!cut.length) return [];
+  const orphans = difference(region, cut).filter((c) => !touches(c, body));
+  return union(cut, orphans);
+}
+
+export function buildFrame(p: Project, W: number, H: number, pocket: Shape[], engraveShapes: Shape[], l2: L2Geom = buildL2(p, W, H, pocket)): FrameGeom {
+  const { overhang: o, strip: s, crossbar: c, tongue: t } = p.frame;
+  const g = p.fit.slideGap;
+  const overrun = t.tipGap + t.length + t.rootMargin;
+  const { holes, holeShapes } = l2;
 
   const parts: Part[] = [];
   parts.push({
@@ -47,14 +96,11 @@ export function buildFrame(p: Project, W: number, H: number, pocket: Shape[], en
     engrave: [],
   });
 
-  // L2: pocket = silhouette outer rings (counters stay empty: their islands are scrap).
-  const pocketFilled: Shape[] = union(pocket.map((sh) => ({ outer: sh.outer, holes: [] })));
-  const pocketCut = offset(pocketFilled, p.fit.pocketGap);
   parts.push({
     id: 'L2',
     label: 'L2 frame',
     role: 'L2',
-    region: difference([rect(-o, 0, W + 2 * o, H)], [...pocketCut, ...holeShapes]),
+    region: l2.region,
     scores: [],
     engrave: [],
   });

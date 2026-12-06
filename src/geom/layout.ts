@@ -39,6 +39,8 @@ export interface Silhouette {
   glyphs: { name: number; word: number; char: string; shapes: Shape[] }[];
   /** detached small components (dots), indices into shapes */
   dotIdx: number[];
+  /** where the L2 frame beside the outer ring is cut away (see buildL2): no wall there */
+  voids?: Shape[];
   W: number;
   H: number;
   scale: number;

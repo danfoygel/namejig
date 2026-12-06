@@ -31,6 +31,7 @@ Example numbers are from the original design (W = 10").
 **Islands.**
 - **Counters** (inside O, A, e, g…): empty space. Nothing is cut there in L2, and the leftover is discarded. The pieces must be designed to **interlock so that none can slide into a counter** (see "Lock rule" in §3).
 - **Detached marks** (i/j dots, accents): separate small pockets in L2, each with its own piece(s).
+- **Thin-necked frame**: a part of L2 that reaches the rest of the frame only through a neck narrower than **min frame neck** (default 3 mm, a setting; 0 turns it off) would snap off, so it is cut away with the pocket and treated like a counter: empty, and the pocket edges beside it hold no piece (the lock rule sees them as counter edges). The neck is found with a morphological opening of L2 at that width; parts it splits off from the main frame go, neck included, while thin tips of the main frame stay. A warning says how many parts were cut away.
 
 ## 2. Design workflow (UI)
 

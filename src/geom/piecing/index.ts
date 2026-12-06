@@ -186,7 +186,7 @@ function mergeBatch(ps: Parts, adj: Adjacency, bad: Joint[]): number {
 function repair(ps: Parts, sil: Silhouette, p: Project, _minJoint: number, stuck: Set<string>): Adjacency {
   const { raw, name } = ps;
   for (let guard = 0; guard < 2000; guard++) {
-    const adj = extractJoints(raw, sil.shapes);
+    const adj = extractJoints(raw, sil.shapes, sil.voids);
     // 1. tiny pieces
     let worst = -1,
       wa = Infinity;
@@ -212,7 +212,7 @@ function repair(ps: Parts, sil: Silhouette, p: Project, _minJoint: number, stuck
     }
     return adj;
   }
-  return extractJoints(raw, sil.shapes);
+  return extractJoints(raw, sil.shapes, sil.voids);
 }
 
 /**
@@ -221,7 +221,7 @@ function repair(ps: Parts, sil: Silhouette, p: Project, _minJoint: number, stuck
  */
 export function fastPieces(sil: Silhouette, p: Project): { pieces: Shape[]; name: number[]; joints: Joint[]; knobs: number; errors: string[] } {
   const { raw: cells, name: cellName } = rawPartition(sil, p, p.piecing.seed);
-  const cellAdj = extractJoints(cells, sil.shapes);
+  const cellAdj = extractJoints(cells, sil.shapes, sil.voids);
   const alive = cells.map(() => true);
   const into = cells.map((_, i) => i); // merged cell -> survivor
   const find = (i: number): number => (into[i] === i ? i : (into[i] = find(into[i])));
@@ -246,7 +246,7 @@ export function fastPieces(sil: Silhouette, p: Project): { pieces: Shape[]; name
   }
   const raw = cells.filter((_, i) => alive[i]);
   const name = cellName.filter((_, i) => alive[i]);
-  const adj = extractJoints(raw, sil.shapes);
+  const adj = extractJoints(raw, sil.shapes, sil.voids);
   const lim: KnobLimits = { minNeck: p.piecing.minNeck, minWall: p.piecing.minWall, lockMargin: p.piecing.lockMargin };
   const r = placeAllProved(adj, raw, lim, p.proof.tau, new Rng(p.piecing.seed * 104729 + 3), 0, () => {}, false);
   const errors: string[] = [];

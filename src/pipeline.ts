@@ -3,7 +3,7 @@ import type { Arrangement, Project } from './model';
 import type { Pt, Shape } from './geom/types';
 import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/text';
 import { arrange, NOMINAL_EM, sizeAndPlace, type Silhouette } from './geom/layout';
-import { buildFrame, type FrameGeom, type Part } from './geom/frame';
+import { buildFrame, buildL2, type FrameGeom, type Part } from './geom/frame';
 import { fastPieces, makePieces, rawPartition, type PieceResult, type Progress } from './geom/piecing';
 import { colorPieces } from './geom/color';
 import { nest, applyPlacement, type NestResult } from './geom/nest';
@@ -117,8 +117,17 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   const errors: string[] = [];
   if (!p.names.some((n) => n.text.trim())) throw new Error('Enter at least one name.');
   progress('Laying out names', 0);
-  const sil = silhouetteFor(font, p, p.arrangement, fast);
-  warnings.push(...sil.warnings);
+  const sil0 = silhouetteFor(font, p, p.arrangement, fast);
+  warnings.push(...sil0.warnings);
+  // L2 comes first: where it drops a thin-necked part of the frame, the pieces beside it lose their
+  // wall, and the lock rule has to know.
+  const l2 = buildL2(p, sil0.W, sil0.H, sil0.shapes);
+  const voids = offset(l2.dropped, p.fit.pocketGap + 0.05);
+  const sil: Silhouette = voids.length ? { ...sil0, voids } : sil0;
+  if (l2.dropped.length)
+    warnings.push(
+      `${l2.dropped.length} part(s) of the L2 frame would hang by a neck thinner than ${p.frame.minWeb} mm, so they are cut away and left empty (hatched); the pieces beside them are held by their knobs alone.`,
+    );
 
   const multi = p.names.filter((n) => n.text.trim()).length > 1;
   const arrangementThumbs = multi
@@ -144,6 +153,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     p.proof,
     p.sizing,
     p.margins,
+    voids.map((v) => [Math.round(shapeArea(v)), shapesBBox([v])]),
   ]);
   // Thumbnails are drawn ~150 px wide; a fast preview partitions them at double the piece size
   // (a quarter of the cells), which shows each algorithm's style just as well at that size.
@@ -178,7 +188,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   if (col.conflicts.length) warnings.push(`${col.conflicts.length} pair(s) of neighbouring pieces share a colour.`);
 
   const engrave = engraveShapes(font, p, sil.W, sil.H);
-  const frame = buildFrame(p, sil.W, sil.H, sil.shapes, engrave);
+  const frame = buildFrame(p, sil.W, sil.H, sil.shapes, engrave, l2);
   const parts: Part[] = [...frame.parts];
   // fast previews are never nested or exported, so pieces need no part outlines
   if (!fast)
