@@ -194,6 +194,7 @@ export function Sidebar() {
         </label>
         <Num label="Min neck" unit="mm" value={p.piecing.minNeck} step={0.1} min={1.5} onChange={(v) => update((q) => void (q.piecing.minNeck = v))} title="Narrowest allowed acrylic (knob necks, welds)" />
         <Num label="Min wall" unit="mm" value={p.piecing.minWall} step={0.1} min={1} onChange={(v) => update((q) => void (q.piecing.minWall = v))} title="Minimum acrylic between a knob and any other edge" />
+        <Num label="Lock margin" unit="mm" value={p.piecing.lockMargin} step={0.1} min={0.4} onChange={(v) => update((q) => void (q.piecing.lockMargin = v))} title="How much wider a knob's head must be than its neck, so it can't pull out of its socket" />
         <Num label="False-fit τ" unit="mm" value={p.proof.tau} step={0.05} min={0.2} onChange={(v) => update((q) => void (q.proof.tau = v))} title="Every cut between two pieces must differ from every other cut, and from its own mirror image, by more than this (Hausdorff, any rotation/flip)" />
       </Section>
 
