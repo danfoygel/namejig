@@ -8,7 +8,7 @@
 // Knobs need no special case: a knob's undercut forbids pulling apart, so it holds by geometry.
 //
 // To keep it fast, rigid pairs are glued first, then bodies held by the wall (and by bodies
-// already found held) are fixed one at a time; only what is left goes into one joint LP.
+// already found held) are fixed one at a time; only what is left goes into small joint LPs.
 import type { Pt, Ring } from '../types';
 import type { Adjacency } from './joints';
 import type { Knob } from './knobs';
@@ -29,8 +29,14 @@ interface Contact {
 
 /** Motion of a body is (vx, vy, ω·L) at its reference point; L keeps turning on the same scale as sliding. */
 const L = 25;
-/** Motions smaller than this (on a box of ±1) are numerical noise. */
-const TOL = 1e-7;
+/**
+ * The no-press rows get a tiny distinct slack (≈ PERTURB) so the simplex never stalls at the
+ * degenerate start v = 0; a held body then reaches only ~PERTURB of motion, a free one O(1).
+ * Motions below TOL (on a box of ±1) count as none; above SURE the LP can stop early.
+ */
+const PERTURB = 1e-9;
+const TOL = 1e-5;
+const SURE = 1e-3;
 
 function signedArea(r: Ring): number {
   let a = 0;
@@ -62,10 +68,12 @@ function row(k: Contact, c: Pt): [number, number, number] {
 }
 
 /**
- * Maximise obj · v subject to rows · v ≤ 0 and -1 ≤ v ≤ 1 (dense simplex, Bland's rule, starting at
- * v = 0, which is always feasible). Returns the optimum and the maximiser.
+ * Maximise obj · v subject to rows · v ≤ 0 (perturbed, see PERTURB) and -1 ≤ v ≤ 1: dense simplex
+ * from v = 0, which is always feasible; steepest reduced cost, switching to Bland's rule on a long
+ * degenerate run so it cannot cycle. Returns the optimum and the maximiser, or as soon as the
+ * objective passes `stopAbove`.
  */
-export function maxMotion(rows: ArrayLike<number>[], nv: number, obj: ArrayLike<number>): { value: number; v: number[] } {
+export function maxMotion(rows: ArrayLike<number>[], nv: number, obj: ArrayLike<number>, stopAbove = Infinity): { value: number; v: number[] } {
   // x = [v+, v-] ≥ 0; constraints [r, -r] x ≤ 0 and x ≤ 1
   const n = 2 * nv;
   const m = rows.length + n;
@@ -76,6 +84,7 @@ export function maxMotion(rows: ArrayLike<number>[], nv: number, obj: ArrayLike<
       D[i * W + k] = r[k];
       D[i * W + nv + k] = -r[k];
     }
+    D[i * W + n] = PERTURB * (1 + ((i * 0.6180339887) % 1));
   });
   for (let k = 0; k < n; k++) {
     D[(rows.length + k) * W + k] = 1;
@@ -88,10 +97,15 @@ export function maxMotion(rows: ArrayLike<number>[], nv: number, obj: ArrayLike<
   const B = Int32Array.from({ length: m }, (_, i) => n + i);
   const N = Int32Array.from({ length: n }, (_, j) => j);
   const EPS = 1e-11;
+  let stall = 0;
   for (let it = 0; it < 200000; it++) {
-    // entering: smallest-index variable with a negative reduced cost
+    // entering: most negative reduced cost, or the smallest index once stalled (Bland)
     let s = -1;
-    for (let j = 0; j < n; j++) if (D[m * W + j] < -EPS && (s < 0 || N[j] < N[s])) s = j;
+    const bland = stall > 50;
+    for (let j = 0; j < n; j++) {
+      const c = D[m * W + j];
+      if (c < -EPS && (s < 0 || (bland ? N[j] < N[s] : c < D[m * W + s]))) s = j;
+    }
     if (s < 0) break;
     // leaving: minimum ratio, ties to the smallest basis index
     let r = -1,
@@ -100,7 +114,7 @@ export function maxMotion(rows: ArrayLike<number>[], nv: number, obj: ArrayLike<
       const a = D[i * W + s];
       if (a <= EPS) continue;
       const q = D[i * W + n] / a;
-      if (q < best - 1e-13 || (q <= best + 1e-13 && r >= 0 && B[i] < B[r])) {
+      if (q < best - 1e-18 || (q <= best + 1e-18 && r >= 0 && B[i] < B[r])) {
         best = q;
         r = i;
       }
@@ -119,6 +133,8 @@ export function maxMotion(rows: ArrayLike<number>[], nv: number, obj: ArrayLike<
     const t = B[r];
     B[r] = N[s];
     N[s] = t;
+    stall = best > 1e-15 ? 0 : stall + 1;
+    if (D[m * W + n] > stopAbove) break;
     if (it === 199999) return { value: Infinity, v: new Array(nv).fill(0) }; // give up: report as movable
   }
   const x = new Array(n).fill(0);
@@ -133,7 +149,7 @@ function canMove(rows: ArrayLike<number>[]): boolean {
     for (const sg of [1, -1]) {
       const obj = [0, 0, 0];
       obj[k] = sg;
-      if (maxMotion(rows, 3, obj).value > TOL) return true;
+      if (maxMotion(rows, 3, obj, SURE).value > TOL) return true;
     }
   return false;
 }
@@ -225,61 +241,81 @@ export function lockRule(adj: Adjacency, rings: Ring[], cuts: Pt[][], knobs: (Kn
 
   // 2. fix bodies held still by the wall and by bodies already fixed
   const fixed = new Uint8Array(K);
-  const queue = Array.from({ length: K }, (_, b) => b);
-  const queued = new Uint8Array(K).fill(1);
-  while (queue.length) {
-    const b = queue.shift()!;
-    queued[b] = 0;
-    if (fixed[b]) continue;
-    if (canMove(rowsFor(b, (o) => fixed[o] === 1))) continue;
-    fixed[b] = 1;
-    for (const li of linksOf[b]) {
-      const o = links[li].a === b ? links[li].b : links[li].a;
-      if (!fixed[o] && !queued[o]) {
-        queued[o] = 1;
-        queue.push(o);
+  const moving = new Uint8Array(K);
+  const queued = new Uint8Array(K);
+  const settle = (start: number[]) => {
+    const queue = start.filter((b) => !fixed[b] && !moving[b]);
+    for (const b of queue) queued[b] = 1;
+    while (queue.length) {
+      const b = queue.shift()!;
+      queued[b] = 0;
+      if (fixed[b] || canMove(rowsFor(b, (o) => fixed[o] === 1))) continue;
+      fixed[b] = 1;
+      for (const li of linksOf[b]) {
+        const o = links[li].a === b ? links[li].b : links[li].a;
+        if (!fixed[o] && !moving[o] && !queued[o]) {
+          queued[o] = 1;
+          queue.push(o);
+        }
       }
     }
-  }
-  const free = bodies.map((_, b) => b).filter((b) => !fixed[b]);
-  const moving = new Uint8Array(K);
+  };
+  settle(bodies.map((_, b) => b));
 
-  // 3. a free body that can move with everything around it held still is movable
-  for (const b of free) if (canMove(rowsFor(b, () => true))) moving[b] = 1;
+  // 3. a body that can move with everything around it held still is movable
+  for (let b = 0; b < K; b++) if (!fixed[b] && canMove(rowsFor(b, () => true))) moving[b] = 1;
 
-  // 4. the rest can only move together with others: one LP over all free bodies
-  const unknown = free.filter((b) => !moving[b]);
-  if (unknown.length) {
-    const col = new Map(free.map((b, k) => [b, 3 * k]));
-    const nv = 3 * free.length;
+  // 4. the rest could only move together with others. Take them one at a time, over the bodies
+  // still free around them; one proved still is fixed, which may let step 2 fix its neighbours.
+  for (let b0 = 0; b0 < K; b0++) {
+    if (fixed[b0] || moving[b0]) continue;
+    const comp = [b0];
+    const col = new Map([[b0, 0]]);
+    for (let q = 0; q < comp.length; q++)
+      for (const li of linksOf[comp[q]]) {
+        const o = links[li].a === comp[q] ? links[li].b : links[li].a;
+        if (!fixed[o] && !col.has(o)) {
+          col.set(o, 3 * comp.length);
+          comp.push(o);
+        }
+      }
+    const nv = 3 * comp.length;
     const rows: number[][] = [];
     const put = (parts: [number, number[]][]) => {
       const r = new Array(nv).fill(0);
       for (const [b, rr] of parts) for (let k = 0; k < 3; k++) r[col.get(b)! + k] += rr[k];
       rows.push(r);
     };
-    for (const b of free) for (const r of wallRows[b]) put([[b, r]]);
-    for (const l of links) {
-      const fa = col.has(l.a),
-        fb = col.has(l.b);
-      if (fa && fb) put([[l.a, l.ra], [l.b, l.rb]]);
-      else if (fa) put([[l.a, l.ra]]);
-      else if (fb) put([[l.b, l.rb]]);
-    }
+    for (const b of comp) for (const r of wallRows[b]) put([[b, r]]);
+    const seen = new Set<number>();
+    for (const b of comp)
+      for (const li of linksOf[b]) {
+        if (seen.has(li)) continue;
+        seen.add(li);
+        const l = links[li];
+        const fa = col.has(l.a),
+          fb = col.has(l.b);
+        if (fa && fb) put([[l.a, l.ra], [l.b, l.rb]]);
+        else if (fa) put([[l.a, l.ra]]);
+        else if (fb) put([[l.b, l.rb]]);
+      }
     const R = dedupe(rows);
-    for (const b of unknown) {
-      if (moving[b]) continue;
-      for (let k = 0; k < 3 && !moving[b]; k++)
-        for (const sg of [1, -1]) {
-          const obj = new Array(nv).fill(0);
-          obj[col.get(b)! + k] = sg;
-          const { value, v } = maxMotion(R, nv, obj);
-          if (value <= TOL) continue;
-          // everything that moves in this motion is movable
-          for (const o of free) if (Math.max(...[0, 1, 2].map((t) => Math.abs(v[col.get(o)! + t]))) > TOL) moving[o] = 1;
-          moving[b] = 1;
-          break;
-        }
+    let moved = false;
+    for (let k = 0; k < 3 && !moved; k++)
+      for (const sg of [1, -1]) {
+        const obj = new Array(nv).fill(0);
+        obj[k] = sg;
+        const { value, v } = maxMotion(R, nv, obj, SURE);
+        if (value <= TOL) continue;
+        // everything that clearly moves in this motion is movable (the rest gets its own turn)
+        for (const o of comp) if (Math.max(...[0, 1, 2].map((t) => Math.abs(v[col.get(o)! + t]))) > SURE) moving[o] = 1;
+        moving[b0] = 1;
+        moved = true;
+        break;
+      }
+    if (!moved) {
+      fixed[b0] = 1;
+      settle(linksOf[b0].map((li) => (links[li].a === b0 ? links[li].b : links[li].a)));
     }
   }
 
