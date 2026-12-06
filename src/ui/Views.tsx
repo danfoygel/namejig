@@ -32,8 +32,9 @@ export function DesignView() {
   const [hover, setHover] = useState(-1);
   const r = d.pieceResult;
   const lockPieces = r.lock.movable;
+  const noKnob = r.failedCuts.length + r.plainCuts.length;
   // fade the pieces while a problem overlay is on, so the highlights stand out
-  const dim = (showFailed && r.failedCuts.length > 0) || (showLock && lockPieces.length > 0);
+  const dim = (showFailed && noKnob > 0) || (showLock && lockPieces.length > 0);
   const palette = p.materials.stock.filter((s) => s.forPieces).map((s) => s.id);
   const cycle = (i: number) => {
     const cur = d.pieces[i].color;
@@ -60,7 +61,14 @@ export function DesignView() {
         {/* uniqueness, the lock rule and merging are not checked in a fast preview */}
         {!d.fast && (
           <>
-            <Toggle on={showFailed} set={setShowFailed} color={FAILED} count={r.failedCuts.length} title="Joints that got no unique locking knob">
+            <Toggle
+              on={showFailed}
+              set={setShowFailed}
+              color={FAILED}
+              count={noKnob}
+              label={r.failedCuts.length ? `${noKnob} · ${r.failedCuts.length} failed` : undefined}
+              title={`Every joint without a knob. Ringed: ${r.failedCuts.length} long enough to need a unique locking knob, but none fits. Thin: ${r.plainCuts.length} short contacts that are allowed to stay plain (too short for a knob, or accepted because every piece is still locked).`}
+            >
               no-knob joints
             </Toggle>
             <Toggle on={showLock} set={setShowLock} color={LOCK} count={lockPieces.length} title="Pieces that can slide or turn into a counter, and the knobless joints beside them">
@@ -134,6 +142,13 @@ export function DesignView() {
               ))}
             </>
           )}
+          {showFailed &&
+            r.plainCuts.map((c) => (
+              <>
+                <path d={lineD(c)} stroke="#fff" stroke-width="1.6" stroke-linecap="round" fill="none" />
+                <path d={lineD(c)} stroke={FAILED} stroke-width="0.8" stroke-opacity="0.75" stroke-linecap="round" fill="none" />
+              </>
+            ))}
           {showFailed && r.failedCuts.map((c) => <JointMark pts={c} color={FAILED} />)}
         </g>
         {hb && <PieceDims b={hb} fs={d.frame.cover.w / 60} />}
@@ -159,12 +174,12 @@ const L2_FILL = '#dde7ee';
 const EMPTY_BG = '#fbfcfd';
 const EMPTY_LINE = '#b9c6d0';
 
-function Toggle(props: { on: boolean; set: (v: boolean) => void; color: string; count: number; title: string; children: preact.ComponentChildren }) {
+function Toggle(props: { on: boolean; set: (v: boolean) => void; color: string; count: number; label?: string; title: string; children: preact.ComponentChildren }) {
   const disabled = props.count === 0 && !props.on;
   return (
     <label title={props.title} class={disabled ? 'muted' : undefined}>
       <input type="checkbox" checked={props.on} disabled={disabled} onChange={() => props.set(!props.on)} />{' '}
-      <span class="swatch" style={{ background: props.color }} /> {props.children} ({props.count})
+      <span class="swatch" style={{ background: props.color }} /> {props.children} ({props.label ?? props.count})
     </label>
   );
 }
@@ -358,7 +373,7 @@ export function ProofView() {
       <h3>Global uniqueness (no false fits, flipped or not)</h3>
       <ul>
         <li>
-          Knobs placed: <b>{pr.knobs}</b> on {r.jointCount} joints ({r.jointCount - pr.knobs} short contacts carry no knob and cannot interlock
+          Knobs placed: <b>{pr.knobs}</b> on {r.jointCount} joints ({r.plainCuts.length} short contacts carry no knob and cannot interlock
           {pr.softContacts
             ? `; ${pr.softContacts} of them ${pr.softContacts === 1 ? 'has' : 'have'} no room for a unique knob and ${pr.softContacts === 1 ? 'is' : 'are'} accepted because every piece is still locked`
             : ''}).
@@ -370,7 +385,7 @@ export function ProofView() {
         <li>
           Branch-and-bound evaluations: {pr.evals.toLocaleString()} · candidate cuts tried: {pr.redraws} · layout {(pr.variant ?? 0) + 1} · merges {pr.merges}
         </li>
-        {!pr.ok && <li class="err">Unproved joints: {pr.failures.length}</li>}
+        {!pr.ok && <li class="err">Joints with no room for a unique locking knob: {r.failedCuts.length}</li>}
       </ul>
       <h3>Lock rule</h3>
       <ul>
