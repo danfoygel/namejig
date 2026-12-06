@@ -355,7 +355,7 @@ export function ProofView() {
         <li>
           Knobs placed: <b>{pr.knobs}</b> on {r.jointCount} joints ({r.jointCount - pr.knobs} short contacts carry no knob and cannot interlock
           {pr.softContacts
-            ? `; ${pr.softContacts} of them ${pr.softContacts === 1 ? 'has' : 'have'} no room for a unique knob and ${pr.softContacts === 1 ? 'is' : 'are'} accepted because every piece is still locked`
+            ? `; ${pr.softContacts} of them ${pr.softContacts === 1 ? 'has' : 'have'} no provably unique knob and ${pr.softContacts === 1 ? 'is' : 'are'} accepted because every piece is still locked`
             : ''}).
         </li>
         <li>Every cut between two pieces is a classic jigsaw edge on a gently bowed line; cuts long enough to lock carry one tab. False-fit tolerance τ = {pr.tau} mm.</li>

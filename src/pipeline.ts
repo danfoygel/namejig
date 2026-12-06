@@ -166,7 +166,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   });
   if (coarse.length)
     warnings.push(
-      `Pieces came out larger than the piece size asks for (average ${coarse.join(', ')}): joints with no room for a unique locking knob were merged. Smaller pieces need thicker strokes: a larger puzzle, a bolder font, or a lower min neck / min wall / lock margin.`,
+      `Pieces came out larger than the piece size asks for (average ${coarse.join(', ')}): joints that got no provably unique locking knob were merged. Short joints allow only a few cuts that differ by the false-fit tolerance τ = ${p.proof.tau} mm, so small pieces run out of them; a lower τ, larger pieces or a bolder font leaves more.`,
     );
 
   // colours

@@ -92,7 +92,7 @@ export function defaultProject(): Project {
       holes: { dia: 0.16 * IN, insetX: 0.3 * IN, insetY: 0.3 * IN },
     },
     piecing: { algorithm: 'stroke', seed: 1, minNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, layout: 0 },
-    proof: { tau: 0.75 },
+    proof: { tau: 0.5 },
     fit: { kerf: 0.18, pieceGap: 0.1, pocketGap: 0.1, slideGap: 0.4 },
     colors: { seed: 1, overrides: {}, overrideKey: '' },
     materials: {
