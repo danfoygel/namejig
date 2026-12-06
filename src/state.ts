@@ -37,7 +37,7 @@ function loadFast(): boolean {
     return false;
   }
 }
-/** Fast preview: straight-cut pieces in well under a second, for browsing fonts. Not certified or exportable. */
+/** Fast preview: knobbed pieces in about a second or less, for browsing fonts. Not proved unique, locked or exportable. */
 export const fastPreview = signal<boolean>(loadFast());
 effect(() => {
   try {

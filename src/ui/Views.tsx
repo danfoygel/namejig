@@ -57,7 +57,7 @@ export function DesignView() {
         <label>
           <input type="checkbox" checked={nums} onChange={() => setNums(!nums)} /> piece numbers
         </label>
-        {/* knobs, the lock rule and merging are not computed for a fast preview */}
+        {/* uniqueness, the lock rule and merging are not checked in a fast preview */}
         {!d.fast && (
           <>
             <Toggle on={showFailed} set={setShowFailed} color={FAILED} count={r.failedCuts.length} title="Joints that got no unique locking knob">
@@ -72,7 +72,7 @@ export function DesignView() {
           </>
         )}
         <span class="muted">
-          {d.pieces.length} pieces · {d.pieceResult.jointCount} joints{d.fast ? ' (fast preview: straight cuts)' : ''} · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
+          {d.pieces.length} pieces · {d.pieceResult.jointCount} joints{d.fast ? ' (fast preview: knobs not checked for uniqueness)' : ''} · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
           {hb ? (
             <b class="hoverdims">
               Piece {hover + 1}: {fmtLen(hb.w)} × {fmtLen(hb.h)}

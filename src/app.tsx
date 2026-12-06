@@ -70,7 +70,7 @@ export function App() {
             </span>
           ) : null}
         </div>
-        <label class={`fasttoggle ${fastPreview.value ? 'on' : ''}`} title="Straight-cut pieces in under a second, for trying fonts and layouts. Not proved unique or locked; turn off to build the real puzzle.">
+        <label class={`fasttoggle ${fastPreview.value ? 'on' : ''}`} title="Jigsaw pieces in about a second, for trying fonts and layouts. Knobs are not checked for uniqueness and the lock rule is skipped; turn off to build the certified puzzle.">
           <input type="checkbox" checked={fastPreview.value} onChange={() => (fastPreview.value = !fastPreview.value)} /> ⚡ Fast preview
         </label>
         <button

@@ -42,7 +42,7 @@ export interface Design {
   warnings: string[];
   errors: string[];
   coverSize: { w: number; h: number };
-  /** Fast preview: straight cuts, not proved unique or locked, not nested. Never exported. */
+  /** Fast preview: knobbed cuts, not proved unique or locked, not nested. Never exported. */
   fast: boolean;
 }
 
@@ -145,9 +145,12 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     p.sizing,
     p.margins,
   ]);
+  // Thumbnails are drawn ~150 px wide; a fast preview partitions them at double the piece size
+  // (a quarter of the cells), which shows each algorithm's style just as well at that size.
+  const thumbP = fast ? { ...p, names: p.names.map((n) => ({ ...n, pieceSize: n.pieceSize * 2 })) } : p;
   const algorithmThumbs = ALGORITHMS.map((alg) => ({
     alg,
-    pieces: cached(`thumb|${alg}|${pieceKey}`, () => rawPartition(sil, p, p.piecing.seed, alg).raw),
+    pieces: cached(`thumb|${alg}|${pieceKey}`, () => rawPartition(sil, thumbP, p.piecing.seed, alg).raw),
   }));
   const pr = fast ? fastPieceResult(sil, p) : cached(`pieces|${pieceKey}`, () => makePieces(sil, p, progress));
   errors.push(...pr.errors);
@@ -170,7 +173,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   const palette = p.materials.stock.filter((s) => s.forPieces).map((s) => s.id);
   if (!palette.length) errors.push('No stock sheet is marked "for pieces".');
   const overrides = p.colors.overrideKey === hash(pieceKey) ? p.colors.overrides : {};
-  const edges = 'edges' in pr ? pr.edges : pr.joints.map((j) => [j.a, j.b] as [number, number]);
+  const edges = pr.joints.map((j) => [j.a, j.b] as [number, number]);
   const col = colorPieces(pr.pieces.length, edges, palette, p.colors.seed, overrides);
   if (col.conflicts.length) warnings.push(`${col.conflicts.length} pair(s) of neighbouring pieces share a colour.`);
 
@@ -264,23 +267,22 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   };
 }
 
-/** The shape of a PieceResult for the fast preview: plain cells, nothing proved. */
-function fastPieceResult(sil: Silhouette, p: Project): Pick<PieceResult, 'pieces' | 'name' | 'lock' | 'proof' | 'errors' | 'warnings' | 'joints' | 'cuts' | 'failedJoints' | 'premerge'> & { edges: [number, number][] } {
+/** The shape of a PieceResult for the fast preview: knobbed pieces, nothing proved. */
+function fastPieceResult(sil: Silhouette, p: Project): Pick<PieceResult, 'pieces' | 'name' | 'lock' | 'proof' | 'errors' | 'warnings' | 'joints' | 'cuts' | 'failedJoints' | 'premerge'> {
   const t0 = performance.now();
-  const { pieces, name, edges } = fastPieces(sil, p);
+  const { pieces, name, joints, knobs, errors } = fastPieces(sil, p);
   return {
     pieces,
     name,
-    joints: [],
+    joints,
     cuts: [],
     failedJoints: [],
     premerge: [],
-    edges,
     lock: { ok: false, unlocked: [], weak: [], ground: [], knobless: [] },
     proof: {
       ok: false,
       tau: p.proof.tau,
-      knobs: 0,
+      knobs,
       jointPairs: 0,
       jointByInvariant: 0,
       jointByBnb: 0,
@@ -292,7 +294,7 @@ function fastPieceResult(sil: Silhouette, p: Project): Pick<PieceResult, 'pieces
       rejects: { geometry: 0, chiral: 0, border: 0 },
       merges: 0,
     },
-    errors: [],
+    errors,
     warnings: [],
   };
 }
