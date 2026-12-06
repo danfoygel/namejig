@@ -1,7 +1,7 @@
 // Frame / cover parts. Body coords: L1 occupies [0,W]x[0,H].
 import type { Project } from '../model';
 import type { Pt, Shape } from './types';
-import { circle, difference, intersect, offset, opening, rect, shapeArea, shapesArea, union } from './clip';
+import { circle, cleanShapes, difference, intersect, offset, opening, rect, ringBBox, shapeArea, shapesArea, union } from './clip';
 
 export type Role = 'L1' | 'L2' | 'L3' | 's3b' | 's3c' | 'piece';
 
@@ -52,8 +52,8 @@ export function buildL2(p: Project, W: number, H: number, pocket: Shape[]): L2Ge
   const pocketFilled: Shape[] = union(pocket.map((sh) => ({ outer: sh.outer, holes: [] })));
   const pocketCut = offset(pocketFilled, p.fit.pocketGap);
   const full = difference([rect(-o, 0, W + 2 * o, H)], [...pocketCut, ...holeShapes]);
-  const dropped = flimsyParts(full, p.frame.minWeb ?? 0);
-  return { region: dropped.length ? difference(full, dropped) : full, dropped, holes, holeShapes };
+  const { kept, dropped } = flimsyParts(full, p.frame.minWeb ?? 0);
+  return { region: kept, dropped, holes, holeShapes };
 }
 
 /**
@@ -63,21 +63,36 @@ export function buildL2(p: Project, W: number, H: number, pocket: Shape[]): L2Ge
  * main body (so the neck goes with it), and anything left that no longer touches the main body
  * goes too. Sharp tips of the main body are thin but reach no island, so they stay.
  */
-function flimsyParts(region: Shape[], w: number): Shape[] {
-  if (!(w > 0) || !region.length) return [];
-  const open = opening(region, w);
-  if (open.length < 2) return [];
-  let main = 0;
-  open.forEach((s, i) => {
-    if (shapeArea(s) > shapeArea(open[main])) main = i;
-  });
+function flimsyParts(region: Shape[], w: number): { kept: Shape[]; dropped: Shape[] } {
+  const none = { kept: region, dropped: [] };
+  if (!(w > 0) || !region.length) return none;
+  // The opening only finds where to cut, so a 50 µm outline will do: cleaned to that, L2 has a
+  // tenth of the vertices and the offsets take milliseconds instead of hundreds.
+  const tol = 0.05;
+  const open = opening(cleanShapes(region, tol), w, tol);
+  if (open.length < 2) return none;
+  const largest = (ss: Shape[]) => ss.reduce((m, s, i) => (shapeArea(s) > shapeArea(ss[m]) ? i : m), 0);
+  const main = largest(open);
   const body = [open[main]];
   const islands = open.filter((_, i) => i !== main);
-  const touches = (a: Shape, b: Shape[]) => shapesArea(intersect([a], b)) > 1e-6;
-  const cut = difference(region, offset(body, w / 2 + 0.01)).filter((c) => touches(c, islands));
-  if (!cut.length) return [];
-  const orphans = difference(region, cut).filter((c) => !touches(c, body));
-  return union(cut, orphans);
+  const islandBB = islands.map((s) => ringBBox(s.outer));
+  // most pieces of `region` beyond the body are thin tips nowhere near an island: skip those by bbox
+  const touchesIsland = (c: Shape) => {
+    const b = ringBBox(c.outer);
+    const near = islands.filter((_, i) => b.minX <= islandBB[i].maxX && islandBB[i].minX <= b.maxX && b.minY <= islandBB[i].maxY && islandBB[i].minY <= b.maxY);
+    return near.length > 0 && shapesArea(intersect([c], near)) > 1e-6;
+  };
+  const grown = offset(body, w / 2 + tol, tol);
+  const beyond = difference(region, grown);
+  const cut = beyond.filter(touchesIsland);
+  if (!cut.length) return none;
+  // `region` less `cut`, built as the part within reach of the body plus the pieces beyond it that
+  // reach no island (subtracting `cut` directly is ten times slower: the two share their edges).
+  const rest = union(intersect(region, grown), beyond.filter((c) => !cut.includes(c)));
+  // The body is connected and clear of `cut`, so it lies in one piece of `rest`, and that piece is
+  // the largest (any other is a sliver within w/2 of the body). The other pieces are orphans.
+  const keep = largest(rest);
+  return { kept: [rest[keep]], dropped: union(cut, rest.filter((_, i) => i !== keep)) };
 }
 
 export function buildFrame(p: Project, W: number, H: number, pocket: Shape[], engraveShapes: Shape[], l2: L2Geom = buildL2(p, W, H, pocket)): FrameGeom {
