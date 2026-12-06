@@ -182,8 +182,7 @@ export function Sidebar() {
         </div>
         <Num label="Min neck" unit="mm" value={p.piecing.minNeck} step={0.1} min={1.5} onChange={(v) => update((q) => void (q.piecing.minNeck = v))} title="Narrowest allowed acrylic (knob necks, welds)" />
         <Num label="Min wall" unit="mm" value={p.piecing.minWall} step={0.1} min={1} onChange={(v) => update((q) => void (q.piecing.minWall = v))} title="Minimum acrylic between a knob and any other edge" />
-        <Num label="False-fit τ (border)" unit="mm" value={p.proof.tau} step={0.05} min={0.2} onChange={(v) => update((q) => void (q.proof.tau = v))} title="Whole border shapes must differ by more than this (Hausdorff, any rotation/flip)" />
-        <Num label="False-fit τ (knob seat)" unit="mm" value={p.proof.tauKnob} step={0.05} min={0.2} onChange={(v) => update((q) => void (q.proof.tauKnob = v))} title="Every knob must differ from every socket by more than this (any rotation/flip)" />
+        <Num label="False-fit τ" unit="mm" value={p.proof.tau} step={0.05} min={0.2} onChange={(v) => update((q) => void (q.proof.tau = v))} title="Every cut between two pieces must differ from every other cut, and from its own mirror image, by more than this (Hausdorff, any rotation/flip)" />
       </Section>
 
       <Section title="Colours">

@@ -15,16 +15,14 @@ it.skipIf(!OUT)('debug render', async () => {
   const sil = silhouetteFor(font, p);
   const pr = makePieces(sil, p);
   mkdirSync(OUT!, { recursive: true });
-  writeFileSync(`${OUT}/debug.json`, JSON.stringify({ pieces: pr.pieces.length, joints: pr.joints.length, proof: pr.proof, lock: pr.lock, errors: pr.errors }));
+  writeFileSync(`${OUT}/debug.json`, JSON.stringify({ W: sil.W, H: sil.H, pieces: pr.pieces.length, joints: pr.joints.length, proof: pr.proof, lock: pr.lock, errors: pr.errors }));
   const failed = pr.joints.filter((j) => !pr.knobs[j.id]).map((j) => j.pts);
 
   const svg = debugSvg(sil.W, sil.H, [
     { shapes: sil.shapes, fill: '#eee', stroke: '#999' },
     { shapes: pr.pieces, fill: '#cde', stroke: '#036', width: 0.25 },
-    { lines: pr.joints.map((j) => j.pts), stroke: '#0a0', width: 0.15 },
     { lines: failed, stroke: '#f00', width: 1.2 },
-    { shapes: pr.raw, stroke: '#f80', width: 0.1 },
-  ], [0, -(sil.W - sil.H) / 2, sil.W, sil.W]);
+  ], process.env.NJ_VIEW ? (process.env.NJ_VIEW.split(',').map(Number) as [number, number, number, number]) : [0, -(sil.W - sil.H) / 2, sil.W, sil.W]);
   writeFileSync(`${OUT}/debug.svg`, svg);
   execSync(`cd ${OUT} && qlmanage -t -s 1400 -o . debug.svg >/dev/null 2>&1`);
 });

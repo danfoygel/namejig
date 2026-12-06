@@ -84,8 +84,10 @@ font (TTF) ──opentype.js──▶ glyph outlines per name
 Rules for all algorithms:
 - **Seams between different names are always cut lines**, so each piece belongs to exactly one name, which keeps per-name piece size meaningful (assumption).
 - All algorithms reduce to seed points → Voronoi cells clipped to each name's region (so the "different algorithms" are seed strategies: skeleton + Poisson, k-means per glyph, Poisson + Lloyd, lattice).
-- Interior joints of at least `minJoint = max(8, 2(minNeck/2 + 1.6) + 2·minWall)` mm get a jigsaw knob. Shorter joints are *incidental contacts*: straight, knobless, and not counted as a fit.
-- Knobs must keep a minimum material width on both sides and stay inside the silhouette.
+- **Every cut is a classic jigsaw edge.** The edge shape follows Draradech's open (CC0) jigsaw generator: three cubic Béziers per edge, with one round tab whose neck and head size come from a tab unit T, plus small jitter on the shoulders, tab position, tab height and head lean. The edge is laid along a gently bowed baseline (one cubic C- or S-curve off the joint, control points up to ±20 % of its length), like the curved edges of a real puzzle. A joint with a corner in it (left by a merge) is first cut straight across from end to end, and follows its smoothed bend only if that does not fit.
+- Interior joints of at least `minJoint = max(8, 2(minNeck/2 + 1.6) + 2·minWall)` mm also get one jigsaw knob. Shorter joints are *incidental contacts*: a gentler bow, no tab, and not counted as a fit.
+- Cuts (edge and tab) must stay inside the two pieces they separate, keep a minimum material width to every other edge (including the other cuts of both pieces) and to themselves, and never self-intersect. Near a joint's end points a cut may come no closer to a neighbouring edge than 75 % of what the original straight joint had.
+- Final pieces are rebuilt from their rings: every joint stretch is replaced by its cut curve, so neighbours share exactly the same points.
 - Pieces smaller than 0.3 × size² are merged into their longest neighbour.
 - **Repair loop.** If a joint can't get a unique knob, both pieces across it are merged, as a batch (every failed joint in one round, each piece touched once). Up to 3 rounds per layout, then the layout is re-seeded. There are up to 6 layout variants, and the user's seed always picks the first, so results are reproducible.
 - **Soft contacts.** A joint shorter than 1.5 × minJoint that has no room for a unique knob may stay knobless, but only if the lock rule still holds without it. The certificate reports how many there are.
@@ -104,25 +106,18 @@ Counters are open voids, so the pocket wall does not hold the inner edge of a pi
 
 ### Global uniqueness (no false fits, even flipped)
 
-**Requirement.** No two pieces may cleanly fit together unless they are true neighbors, including when one piece is turned upside down. Every knob/socket and every border shape between two pieces must be globally unique, and the tool must **prove** it rather than just make it likely.
+**Requirement.** No two pieces may cleanly fit together unless they are true neighbors, including when one piece is turned upside down. Every cut between two pieces must be globally unique, and the tool must **prove** it rather than just make it likely.
 
 **Definitions.**
-- Every cut between two pieces is a *joint* J with exactly one knob (Lock rule).
-- The knob's *region* P is the area between its base chord and its outline. ∂P is the closed boundary of that region.
-- A *clean fit* of knob i into socket j means a rigid motion M (rotation + translation, **with or without reflection**; reflection = flipped piece) puts ∂P_i within the fit tolerance τ of ∂P_j, in Hausdorff distance.
-  - A knob that is more than τ too big will not seat.
-  - A knob that is more than τ too small rattles by more than τ.
-  - Either way it is not a clean fit.
-- There are two tolerances, both settings:
-  - **τ_border** (default 0.75 mm) for whole joint curves;
-  - **τ_knob** (default 0.5 mm) for knob seats.
+- Every knobbed joint has a *cut* C: the whole curve between the two pieces, edge and tab together, from one end of the joint to the other.
+- A *clean fit* of two pieces along cuts i and j means a rigid motion M (rotation + translation, **with or without reflection**; reflection = flipped piece) puts C_i within the fit tolerance τ of C_j, in Hausdorff distance. A knob may seat in a wrong socket, but if the cuts around it differ by more than τ the pieces cannot lie flush, so it is not a clean fit.
+- One tolerance, **τ** (default 0.75 mm, a setting), well above kerf + clearance (≈ 0.3 mm).
 
-  A knob seat is a small shape. At 0.75 mm only about 23 mutually distinct knobs exist (measured), and at 0.5 mm about 140. That is too few for one tolerance on large puzzles. Both values are well above kerf + clearance (≈ 0.3 mm).
+Tabs themselves are the plain classic shape, so they are not unique on their own: uniqueness comes from the whole cut. The classic generator's own jitter (±4 %) is too slight for that at τ = 0.75 mm, so cuts get three extra sources of variety that still look like a real puzzle: the overall bow, tab sizes from the minimum up to 2.2× it, and a tab anywhere from 30 % to 70 % along the edge. Tab size matters most: a 23 mm joint holds about 85 provably distinct cuts this way, against about 26 with sizes up to 1.4× and the classic 40–60 % placement. A cut and its mirror image count as the same, so only the size of the tab's offset helps, not its direction. (An earlier design proved the knob seats unique on their own, which needed hook-like asymmetric heads that are fragile to cut.)
 
 **What is proved, for every puzzle before export:**
-1. **Cross pairs**: for all i ≠ j and all M (proper and improper), H(∂P_i, M ∂P_j) > τ_knob.
-2. **Self-flip**: for all i and all reflections R, H(∂P_i, R ∂P_i) > τ_knob. A flipped piece can't fit back into its own spot, because every knob is deliberately asymmetric.
-3. **Border shapes**: for all joints i ≠ j and all M, H(J_i, M J_j) > τ_border, where J is the whole cut curve between two pieces.
+1. **Cross pairs**: for all knobbed joints i ≠ j and all M (proper and improper), H(C_i, M C_j) > τ.
+2. **Self-flip**: for all i and all reflections R, H(C_i, R C_i) > τ. A flipped piece can't fit back into its own spot. Tabs sit off-centre where the joint has room (at least 1.1 mm, up to 20 % of the joint length) and bows, shoulders and head lean are random, so cuts are almost never mirror-symmetric; the ones that are fail this check and are redrawn.
 
 **How it is proved (sound, conservative).**
 - **Invariant lower bounds first** (rigorous, cheap): diameter, convex-hull width and convex-hull perimeter are Lipschitz in Hausdorff distance (|Δdiam| ≤ 2H, |Δwidth| ≤ 2H, |Δper| ≤ 2πH). They are also unchanged by rotation and reflection. Any one gap that is large enough proves the pair distinct.
@@ -133,19 +128,13 @@ Counters are open voids, so the pocket wall does not hold the inner edge of a pi
   - Distances come from a Euclidean distance field of the target curve, with its discretization error subtracted. The moving set is sampled, which gives a lower bound on its directed distance.
   - A cell is discarded once its lower bound exceeds τ, and otherwise subdivided. If a cell gets down to η < η_min without being discarded, the pair counts as a **possible false fit**: conservative, never a false "proved".
 - **Budget**: each directed proof has an evaluation budget (60k cells). Running out of budget counts as *not proved*.
-- **On failure** the tool redraws that knob (new shape parameters) and re-proves only the affected pairs.
-- **Certified knob library** (`src/data/knobs.json`, generated by `npm run knob-library`):
-  - ~190 knob shapes, proved pairwise distinct (with reflection) and chiral at τ_lib = 0.55 mm when the library was built.
-  - At run time a library knob is placed with its exact shape on a joint whose base is straight (deviation < 0.005 mm). Pairs of two such *exact* knobs, and their self-flips, are then covered by the library proof, which is valid for any τ_knob ≤ τ_lib − 0.02.
-  - Pairs involving a non-library knob (random fallback draw), and all border-shape pairs, are proved at run time.
-  - A unit test re-proves a random sample of library pairs.
-- The UI shows a certificate: number of knobs, pairs checked, how many were settled by invariants vs. branch-and-bound, and the smallest certified margin.
+- **On failure** the tool redraws that cut (new bow and tab) and re-proves it against the cuts accepted so far. Later attempts use calmer bows and smaller, squatter, more compact tabs (for short joints and thin pieces).
+- The UI shows a certificate: number of knobs, cut pairs checked, how many were settled by invariants vs. branch-and-bound, and the self-flip checks.
 
-**Knob design for uniqueness.** Each knob is drawn from a parametric family:
-- neck width, fillet, stem height, and stem flare on each side;
-- a four-quadrant superellipse head (left/right half-widths, top/bottom half-heights, squareness exponent);
-- lean and head tilt, with guaranteed handedness (lean and tilt have opposite signs and the larger half-width is on the lean side), so a knob is never mirror-symmetric;
-- position along the joint (off-center) and which side it points to.
+**Cut design.** Each knobbed cut is drawn from:
+- the bow: cubic control offsets p, q at 1/3 and 2/3 of the joint, each up to ±20 % of its length;
+- the tab (classic control points, in mm): neck pinch ±(0.8–1)·T, head spread ±(2.0–2.5)·T and head height (2.5–3.1)·T (the classic shape has 1, 2 and 3; a slightly pinched neck under a wide head gives the round, bulbous head of a real puzzle tab), tab height jitter ±0.4 T, head lean ±0.2 T, shoulder jitter ±3 % of the edge. The shoulders sit 3 T either side of the tab (the classic 20 % / 80 % of the edge at t = 0.1 L), so a tab keeps its shape on short edges. For each drawn shape, T is measured: from the smallest size whose neck and head overhang meet minNeck and the lock margin (+6 % / +12 %) up to 2.2× that (or 13 % of the edge), within the room the edge has. Neck and lock are checked in the tab's own frame and corrected for the bow's curvature under the tab, which only pinches a tab on the concave side (on the convex side both neck and overhang grow); if the bow would pinch them, the bow is flattened just enough;
+- the knob's position along the joint (off-centre) and which side it points to.
 
 Sizes scale with joint length and local room. Knob validity:
 - head wider than the neck (it locks);
@@ -215,8 +204,8 @@ Internal math in mm (×1000 integer scale for Clipper). The UI shows inches by d
 - **Google Fonts**: served via Fontsource. `scripts/fetch-fonts.mjs` snapshots the catalog to `src/data/fonts.json`. At run time the browser fetches static TTFs from `cdn.jsdelivr.net/fontsource/fonts/<id>@latest/<subset>-<weight>-normal.ttf` (CORS enabled, no key). It loads `latin`, and adds `latin-ext` only when a name needs a glyph that `latin` lacks.
 - **Tests**: Vitest, with a bundled font fixture so no network is needed:
   - end-to-end certification for every algorithm (single and multi-name);
-  - proof soundness (a moved or flipped copy is never "proved" distinct; a symmetric knob is rejected);
-  - library re-verification;
+  - proof soundness (a moved or flipped copy is never "proved" distinct; a symmetric cut is rejected);
+  - curved-cut placement (stays inside its two pieces with walls, knobs round and locking);
   - the coupon.
 
 ## 6. Milestones
@@ -247,5 +236,5 @@ Internal math in mm (×1000 integer scale for Clipper). The UI shows inches by d
 - **Font source** → the Fontsource catalog (all Google Fonts, static TTF per weight over a CORS CDN, no API key). The catalog is snapshotted into the repo by `scripts/fetch-fonts.mjs`.
 - **Geometry library** → `clipper-lib` (Clipper 1, integer coordinates, 1 unit = 1 µm).
 - **Cover side strips** → three separate strips per layer (left, right, top), as in the original description.
-- **Two tolerances + knob library** → τ_knob 0.5 / τ_border 0.75, with a precomputed library proved at 0.55 (§3). A single 0.75 mm tolerance saturates at ~23 distinct knobs.
+- **Classic jigsaw edges** → every cut is a classic jigsaw edge (Draradech's Bézier shape) on a gently bowed baseline. Uniqueness is proved on whole cuts at one tolerance (0.75 mm). This replaced asymmetric hook-shaped knobs with a separately proved knob library, whose hooks were fragile.
 - **Short joints** → incidental contacts below minJoint; soft contacts up to 1.5 × minJoint when the lock rule still holds.

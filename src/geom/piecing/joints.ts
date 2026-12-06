@@ -19,6 +19,19 @@ export interface Adjacency {
   counter: number[];
   /** per piece: list of joint ids */
   byPiece: number[][];
+  /**
+   * per piece: its ring as consecutive runs, each either a joint (traversed reversed when `rev`) or a
+   * stretch of silhouette boundary (joint -1, with its points). Null when the ring could not be split.
+   */
+  runs: (Run[] | null)[];
+  /** per joint: found exactly once in each of its two pieces' rings (so a curved cut stays consistent) */
+  matched: boolean[];
+}
+
+export interface Run {
+  joint: number;
+  rev: boolean;
+  pts: Pt[];
 }
 
 const EPS = 0.004; // mm
@@ -164,6 +177,8 @@ export function extractJoints(pieces: Shape[], silhouette: Shape[]): Adjacency {
   const wall = pieces.map(() => 0);
   const counter = pieces.map(() => 0);
   const byPiece: number[][] = pieces.map(() => []);
+  const runs: (Run[] | null)[] = pieces.map(() => null);
+  const pending: { pi: number; run: Run; other: number }[] = [];
   rings.forEach((r, pi) => {
     const lab = labels[pi];
     const n = r.length;
@@ -192,6 +207,7 @@ export function extractJoints(pieces: Shape[], silhouette: Shape[]): Adjacency {
       }
       return;
     }
+    const mine: Run[] = [];
     let off = 0;
     while (off < n) {
       const i0 = (start + off) % n;
@@ -201,14 +217,36 @@ export function extractJoints(pieces: Shape[], silhouette: Shape[]): Adjacency {
         pts.push(r[(start + off + 1) % n]);
         off++;
       }
-      if (L > pi) joints.push({ id: joints.length, a: pi, b: L, pts, length: polyLen(pts) });
+      if (L > pi) {
+        mine.push({ joint: joints.length, rev: false, pts });
+        joints.push({ id: joints.length, a: pi, b: L, pts, length: polyLen(pts) });
+      } else if (L >= 0) {
+        const run: Run = { joint: -1, rev: false, pts };
+        mine.push(run);
+        pending.push({ pi, run, other: L });
+      } else mine.push({ joint: -1, rev: false, pts });
     }
+    runs[pi] = mine;
   });
+  // match each run on the higher-numbered piece's ring to its joint (same stretch, opposite direction)
+  const near = (p: Pt, q: Pt) => Math.hypot(p.x - q.x, p.y - q.y) < 0.01;
+  const hits = joints.map(() => 0);
+  for (const { pi, run, other } of pending) {
+    const j = joints.find(
+      (k) => k.a === other && k.b === pi && near(k.pts[0], run.pts[run.pts.length - 1]) && near(k.pts[k.pts.length - 1], run.pts[0]),
+    );
+    if (j) {
+      run.joint = j.id;
+      run.rev = true;
+      hits[j.id]++;
+    }
+  }
+  const matched = hits.map((h) => h === 1);
   for (const j of joints) {
     byPiece[j.a].push(j.id);
     byPiece[j.b].push(j.id);
   }
-  return { joints, wall, counter, byPiece };
+  return { joints, wall, counter, byPiece, runs, matched };
 }
 
 export function polyLen(pts: Pt[]): number {
