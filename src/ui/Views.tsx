@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { design, project, update, view } from '../state';
 import type { Design } from '../pipeline';
 import type { Project } from '../model';
-import type { Shape } from '../geom/types';
+import type { Pt, Shape } from '../geom/types';
 import { applyPlacement } from '../geom/nest';
 import { P, lineD, bboxOf } from './svg';
 import { fmtLen } from './controls';
@@ -26,7 +26,14 @@ export function DesignView() {
   const d = design.value!;
   const p = project.value;
   const [nums, setNums] = useState(false);
+  const [showFailed, setShowFailed] = useState(false);
+  const [showLock, setShowLock] = useState(false);
+  const [showPremerge, setShowPremerge] = useState(false);
   const [hover, setHover] = useState(-1);
+  const r = d.pieceResult;
+  const lockPieces = [...new Set([...r.lock.unlocked, ...r.lock.weak])];
+  // fade the pieces while a problem overlay is on, so the highlights stand out
+  const dim = (showFailed && r.failedCuts.length > 0) || (showLock && lockPieces.length > 0);
   const palette = p.materials.stock.filter((s) => s.forPieces).map((s) => s.id);
   const cycle = (i: number) => {
     const cur = d.pieces[i].color;
@@ -50,6 +57,15 @@ export function DesignView() {
         <label>
           <input type="checkbox" checked={nums} onChange={() => setNums(!nums)} /> piece numbers
         </label>
+        <Toggle on={showFailed} set={setShowFailed} color={FAILED} count={r.failedCuts.length} title="Joints that got no unique locking knob">
+          no-knob joints
+        </Toggle>
+        <Toggle on={showLock} set={setShowLock} color={LOCK} count={lockPieces.length} title="Pieces that fail the lock rule, and the knobless joints that break it">
+          lock-rule pieces
+        </Toggle>
+        <Toggle on={showPremerge} set={setShowPremerge} color={PREMERGE} count={r.premerge.length} title="Outlines of the pieces as first partitioned, before any were merged">
+          before merging
+        </Toggle>
         <span class="muted">
           {d.pieces.length} pieces · {d.pieceResult.jointCount} joints · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
           {hb ? (
@@ -72,7 +88,7 @@ export function DesignView() {
           <P
             shapes={[pc.shape]}
             fill={stockColor(p, pc.color)}
-            fill-opacity={hover === i ? 1 : 0.88}
+            fill-opacity={hover === i ? 1 : dim ? 0.3 : 0.88}
             stroke={hover === i ? '#000' : '#333'}
             stroke-width={hover === i ? 0.6 : 0.3}
             style={{ cursor: 'pointer' }}
@@ -85,6 +101,23 @@ export function DesignView() {
           <path d={lineD(l)} stroke="#e00" stroke-width="0.4" fill="none" />
         ))}
         <P shapes={frontEngrave} fill="#3a6fd8" fill-opacity="0.7" />
+        <g pointer-events="none">
+          {showPremerge && (
+            <>
+              <P shapes={r.premerge} fill="none" stroke="#fff" stroke-width="1.1" stroke-opacity="0.85" />
+              <P shapes={r.premerge} fill="none" stroke={PREMERGE} stroke-width="0.5" stroke-dasharray="1.6 1" />
+            </>
+          )}
+          {showLock && (
+            <>
+              <P shapes={lockPieces.map((i) => d.pieces[i]?.shape).filter(Boolean)} fill={LOCK} fill-opacity="0.55" stroke={LOCK} stroke-width="1" />
+              {r.lockCuts.map((c) => (
+                <JointMark pts={c} color={LOCK} />
+              ))}
+            </>
+          )}
+          {showFailed && r.failedCuts.map((c) => <JointMark pts={c} color={FAILED} />)}
+        </g>
         {hb && <PieceDims b={hb} fs={d.frame.cover.w / 60} />}
         {nums &&
           d.pieces.map((pc, i) => {
@@ -97,6 +130,33 @@ export function DesignView() {
           })}
       </svg>
     </div>
+  );
+}
+
+const FAILED = '#d0108a';
+const LOCK = '#f07800';
+const PREMERGE = '#1f5fd6';
+
+function Toggle(props: { on: boolean; set: (v: boolean) => void; color: string; count: number; title: string; children: preact.ComponentChildren }) {
+  const disabled = props.count === 0 && !props.on;
+  return (
+    <label title={props.title} class={disabled ? 'muted' : undefined}>
+      <input type="checkbox" checked={props.on} disabled={disabled} onChange={() => props.set(!props.on)} />{' '}
+      <span class="swatch" style={{ background: props.color }} /> {props.children} ({props.count})
+    </label>
+  );
+}
+
+/** A joint's cut drawn thick, ringed at its midpoint so short ones stay easy to spot. */
+function JointMark({ pts, color }: { pts: Pt[]; color: string }) {
+  const m = pts[Math.floor(pts.length / 2)];
+  return (
+    <>
+      <path d={lineD(pts)} stroke="#fff" stroke-width="2.6" stroke-linecap="round" fill="none" />
+      <path d={lineD(pts)} stroke={color} stroke-width="1.6" stroke-linecap="round" fill="none" />
+      {m && <circle cx={m.x} cy={m.y} r="3.5" fill="none" stroke="#fff" stroke-width="1.6" />}
+      {m && <circle cx={m.x} cy={m.y} r="3.5" fill="none" stroke={color} stroke-width="0.8" />}
+    </>
   );
 }
 
