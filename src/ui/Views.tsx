@@ -72,7 +72,12 @@ export function DesignView() {
           </>
         )}
         <span class="muted">
-          {d.pieces.length} pieces · {d.pieceResult.jointCount} joints{d.fast ? ' (fast preview: knobs not checked for uniqueness)' : ''} · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
+          {d.pieces.length} pieces · {d.pieceResult.jointCount} joints{d.fast ? ' (fast preview: knobs not checked for uniqueness)' : ''} ·{' '}
+          <span title="Fewest colours that keep every pair of touching pieces different, for this layout">
+            min {d.minColors.exact ? '' : '≤ '}
+            {d.minColors.k} colours
+          </span>{' '}
+          · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
           {hb ? (
             <b class="hoverdims">
               Piece {hover + 1}: {fmtLen(hb.w)} × {fmtLen(hb.h)}

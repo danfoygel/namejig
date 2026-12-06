@@ -224,6 +224,7 @@ export function Sidebar() {
           <button onClick={() => update((q) => void (q.colors.seed = 1 + Math.floor(Math.random() * 99999)))}>🎲 Re-colour</button>
           <button onClick={() => update((q) => void (q.colors.overrides = {}))}>Clear overrides</button>
         </div>
+        {d && <MinColorsNote />}
         <div class="muted small">Click a piece in the Design view to cycle its colour. Piece colours = stock sheets marked “pieces”.</div>
       </Section>
 
@@ -316,6 +317,32 @@ export function Sidebar() {
         <button onClick={() => update((q) => void q.engrave.push({ text: '', size: 6, where: 'bottom' }))}>+ Line</button>
       </Section>
     </aside>
+  );
+}
+
+/** The fewest colours this layout needs so touching pieces always differ, against what's in use. */
+function MinColorsNote() {
+  const d = design.value!;
+  const { k, exact } = d.minColors;
+  const have = project.value.materials.stock.filter((s) => s.forPieces).length;
+  const used = new Set(d.pieces.map((q) => q.color).filter(Boolean)).size;
+  return (
+    <div class={`mincolors ${have < k ? 'short' : ''}`}>
+      <div>
+        This layout needs{' '}
+        <b>
+          {exact ? '' : 'at most '}
+          {k}
+        </b>{' '}
+        colour{k === 1 ? '' : 's'} so touching pieces always differ.
+      </div>
+      <div class="muted small">
+        {have < k
+          ? `Only ${have} sheet${have === 1 ? ' is' : 's are'} marked for pieces: mark ${k - have} more, or some neighbours will match.`
+          : `Using ${used} of ${have} piece colour${have === 1 ? '' : 's'}.`}
+        {exact ? '' : ' (Search stopped early; fewer may be possible.)'}
+      </div>
+    </div>
   );
 }
 
