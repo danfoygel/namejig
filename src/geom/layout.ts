@@ -15,7 +15,7 @@ import {
   union,
 } from './clip';
 import type { GlyphShape, TextLayout } from './text';
-import { connected } from './connect';
+import { connector } from './connect';
 
 const NOMINAL_EM = 100; // mm em size used before scaling
 
@@ -103,13 +103,14 @@ export function arrange(
     const near = accBB.maxY - bb.minY - 0.9 * (bb.maxY - bb.minY);
     let lo = near,
       hi = far; // connected at lo, not at hi (assumed)
-    if (!connected(acc, mk(i, lo).shapes, neck)) {
+    const joins = connector(acc, mk(i, 0).shapes, neck);
+    if (!joins(0, lo)) {
       // fall back: overlap more aggressively by centring
       lo = accBB.minY - bb.minY;
     }
     for (let k = 0; k < 22; k++) {
       const mid = (lo + hi) / 2;
-      if (connected(acc, mk(i, mid).shapes, neck)) lo = mid;
+      if (joins(0, mid)) lo = mid;
       else hi = mid;
     }
     // A little extra beyond the minimum connection gives a sturdier seam.

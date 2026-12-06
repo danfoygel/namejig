@@ -7,7 +7,7 @@ import { buildFrame, type FrameGeom, type Part } from './geom/frame';
 import { makePieces, rawPartition, type PieceResult, type Progress } from './geom/piecing';
 import { colorPieces } from './geom/color';
 import { nest, applyPlacement, type NestResult } from './geom/nest';
-import { offset, shapesBBox, translateShapes } from './geom/clip';
+import { offset, shapeArea, shapesBBox, translateShapes } from './geom/clip';
 import { svgDocument, type SvgItem } from './geom/svg';
 import { couponSvg } from './geom/coupon';
 
@@ -102,16 +102,21 @@ function engraveShapes(font: LoadedFont, p: Project, W: number, H: number): Shap
 }
 
 export async function computeDesign(p: Project, progress: Progress = () => {}): Promise<Design> {
+  progress('Loading font', 0);
   const font = await getFont(p);
   const warnings: string[] = [];
   const errors: string[] = [];
   if (!p.names.some((n) => n.text.trim())) throw new Error('Enter at least one name.');
+  progress('Laying out names', 0);
   const sil = silhouetteFor(font, p);
   warnings.push(...sil.warnings);
 
   const multi = p.names.filter((n) => n.text.trim()).length > 1;
   const arrangementThumbs = multi
-    ? ARRANGEMENTS.map((kind) => ({ kind, shapes: silhouetteFor(font, p, kind).shapes }))
+    ? ARRANGEMENTS.map((kind, i) => {
+        progress(`Arrangement previews (${i + 1}/${ARRANGEMENTS.length})`, 0);
+        return { kind, shapes: silhouetteFor(font, p, kind).shapes };
+      })
     : [];
 
   const pieceKey = JSON.stringify([
@@ -137,6 +142,19 @@ export async function computeDesign(p: Project, progress: Progress = () => {}): 
   const pr = cached(`pieces|${pieceKey}`, () => makePieces(sil, p, progress));
   errors.push(...pr.errors);
   warnings.push(...pr.warnings);
+  // Merges grow pieces: say so, per name, when its pieces came out much larger than asked for
+  // (here, not in the cached piece result, so the sizes follow the current units).
+  const len = (mm: number) => (p.ui.units === 'in' ? `${(mm / 25.4).toFixed(2)}″` : `${mm.toFixed(0)} mm`);
+  const coarse = p.names.flatMap((n, i) => {
+    const mine = pr.pieces.filter((_, k) => pr.name[k] === i);
+    if (!mine.length || !n.text.trim()) return [];
+    const avg = Math.sqrt(mine.reduce((a, q) => a + shapeArea(q), 0) / mine.length);
+    return avg > 1.4 * n.pieceSize ? [`${n.text.trim()} ${len(avg)}`] : [];
+  });
+  if (coarse.length)
+    warnings.push(
+      `Pieces came out larger than the piece size asks for (average ${coarse.join(', ')}): joints with no room for a unique locking knob were merged. Smaller pieces need thicker strokes: a larger puzzle, a bolder font, or a lower min neck / min wall.`,
+    );
 
   // colours
   const palette = p.materials.stock.filter((s) => s.forPieces).map((s) => s.id);

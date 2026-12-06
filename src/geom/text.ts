@@ -2,7 +2,7 @@
 import opentype from 'opentype.js';
 import type { Pt, Ring, Shape } from './types';
 import { union, unionRings } from './clip';
-import { connected } from './connect';
+import { connector } from './connect';
 
 export interface FontRef {
   id: string;
@@ -170,15 +170,16 @@ export function layoutText(font: LoadedFont, text: string, size: number, trackin
       if (weldNeck > 0 && glyphs.length) {
         // Auto-weld: pull this glyph left until its body joins the previous letters.
         const acc = union(glyphs.flatMap((q) => q.shapes));
-        if (!connected(acc, shapes, weldNeck)) {
+        const joins = connector(acc, shapes, weldNeck);
+        if (!joins(0, 0)) {
           const adv = (g.advanceWidth ?? size * 0.5) * scale;
           let lo = -0.8 * adv,
             hi = 0; // connected at lo, not at hi
           const at = (dx: number) => shapes.map((s) => ({ outer: s.outer.map((q) => ({ x: q.x + dx, y: q.y })), holes: s.holes.map((h) => h.map((q) => ({ x: q.x + dx, y: q.y }))) }));
-          if (connected(acc, at(lo), weldNeck)) {
+          if (joins(lo, 0)) {
             for (let k = 0; k < 16; k++) {
               const mid = (lo + hi) / 2;
-              if (connected(acc, at(mid), weldNeck)) lo = mid;
+              if (joins(mid, 0)) lo = mid;
               else hi = mid;
             }
             const dx = lo - weldNeck * 0.5;
