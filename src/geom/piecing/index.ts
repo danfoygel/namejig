@@ -6,7 +6,7 @@ import { Rng } from '../rng';
 import type { Silhouette } from '../layout';
 import { makeSeeds, voronoiCells } from './seeds';
 import { extractJoints, type Adjacency, type Joint } from './joints';
-import { buildCut, CutContext, drawCut, knobReject, type Knob, type KnobLimits } from './knobs';
+import { buildCut, CutContext, drawCut, knobReject, minKnobJoint, type Knob, type KnobLimits } from './knobs';
 import { invariantBound, makeSig, proveChiral, provePair, type Sig } from '../proof';
 
 export interface LockReport {
@@ -252,7 +252,7 @@ export function fastPieces(sil: Silhouette, p: Project): { pieces: Shape[]; name
   const raw = cells.filter((_, i) => alive[i]);
   const name = cellName.filter((_, i) => alive[i]);
   const adj = extractJoints(raw, sil.shapes);
-  const lim: KnobLimits = { minNeck: p.piecing.minNeck, minWall: p.piecing.minWall, lockMargin: 1.2 };
+  const lim: KnobLimits = { minNeck: p.piecing.minNeck, minWall: p.piecing.minWall, lockMargin: p.piecing.lockMargin };
   const r = placeAllProved(adj, raw, lim, p.proof.tau, new Rng(p.piecing.seed * 104729 + 3), 0, () => {}, false);
   const errors: string[] = [];
   const pieces = assemblePieces(raw, adj, r.cuts, errors);
@@ -263,7 +263,7 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   const t0 = performance.now();
   const errors: string[] = [];
   const warnings: string[] = [];
-  const lim: KnobLimits = { minNeck: p.piecing.minNeck, minWall: p.piecing.minWall, lockMargin: 1.2 };
+  const lim: KnobLimits = { minNeck: p.piecing.minNeck, minWall: p.piecing.minWall, lockMargin: p.piecing.lockMargin };
   const minJoint = minJointLen(lim);
   const softJoint = minJoint * SOFT_JOINT_FACTOR;
   progress('Partitioning', 0.02);
@@ -388,9 +388,12 @@ function unresolved(r: { knobs: (Knob | null)[]; failed: Joint[] }, adj: Adjacen
   return r.failed.filter((j) => j.length >= softJoint || loose.has(j.a) || loose.has(j.b));
 }
 
-/** Joints shorter than this are incidental straight contacts: no knob, no locking role. */
+/**
+ * Joints shorter than this are incidental straight contacts: no knob, no locking role. Measured
+ * from the real tab shape, so it follows min neck, min wall and lock margin together.
+ */
 export function minJointLen(lim: KnobLimits): number {
-  return Math.max(8, 2 * (lim.minNeck / 2 + 1.6) + 2 * lim.minWall);
+  return minKnobJoint(lim);
 }
 
 function emptyProof(tau: number): ProofReport {
