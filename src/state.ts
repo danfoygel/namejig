@@ -87,14 +87,69 @@ function onMessage(ev: MessageEvent<WorkerOut>) {
   }
 }
 
+/** The entry script this page was loaded with (its name carries the build hash). */
+const entryScript = () => (document.querySelector('script[type="module"][src]') as HTMLScriptElement | null)?.src ?? '';
+
+/**
+ * Has a newer build been deployed since this page loaded? Each deploy replaces the hashed bundle
+ * files, so a page left open across one can no longer load its worker.
+ */
+async function siteUpdated(): Promise<boolean> {
+  try {
+    const html = await (await fetch(location.href, { cache: 'no-store' })).text();
+    const src = new DOMParser().parseFromString(html, 'text/html').querySelector('script[type="module"][src]')?.getAttribute('src');
+    return !!src && new URL(src, location.href).href !== entryScript();
+  } catch {
+    return false;
+  }
+}
+
+/** Set once the worker script fails to load: no compute can run until the page is reloaded. */
+let engineDown = '';
+function setEngineDown(msg: string) {
+  engineDown = msg;
+  status.value = { ...status.value, busy: false, error: msg };
+}
+
+const RELOAD_KEY = 'namejig.reloadedForUpdate';
+async function onWorkerLoadFailed() {
+  if (await siteUpdated()) {
+    // The project is saved on every change, so a reload loses nothing. Guard against a reload loop.
+    let recent = false;
+    try {
+      recent = Date.now() - Number(sessionStorage.getItem(RELOAD_KEY) ?? 0) < 60_000;
+      sessionStorage.setItem(RELOAD_KEY, String(Date.now()));
+    } catch {
+      /* ignore */
+    }
+    if (!recent) {
+      location.reload();
+      return;
+    }
+    setEngineDown('NameJig has been updated. Reload the page to get the new version.');
+  } else {
+    setEngineDown("Couldn't load the design engine. Check your connection, then reload the page.");
+  }
+}
+
 function spawn(): Worker {
   const w = new Worker(new URL('./worker/engine.worker.ts', import.meta.url), { type: 'module' });
   w.onmessage = onMessage;
   w.onerror = (e) => {
     e.preventDefault();
+    if (w !== worker) return;
     computing = false;
-    status.value = { ...status.value, busy: false, error: `The design engine crashed: ${e.message || 'unknown error'}. Reload the page.` };
     for (const f of [...zipWaiters.values()]) f(null, 'The design engine crashed.');
+    if (!e.message) {
+      // A bare error event (no message) means the worker script itself failed to load.
+      setEngineDown('Loading the design engine…');
+      void onWorkerLoadFailed();
+      return;
+    }
+    // A crash outside the compute's own error handling: start a fresh worker so the next change retries.
+    worker.terminate();
+    worker = spawn();
+    status.value = { ...status.value, busy: false, error: `The design engine crashed: ${e.message}. Change something to try again.` };
   };
   return w;
 }
@@ -127,6 +182,7 @@ effect(() => {
   }
   clearTimeout(timer);
   timer = setTimeout(() => {
+    if (engineDown) return setEngineDown(engineDown);
     cancelCompute();
     pendingCompute = nextId++;
     computing = true;
@@ -136,6 +192,7 @@ effect(() => {
 });
 
 export function requestZip(coupon = false): Promise<Uint8Array> {
+  if (engineDown) return Promise.reject(new Error(engineDown));
   const id = nextId++;
   return new Promise((res, rej) => {
     zipWaiters.set(id, (d, err) => {
