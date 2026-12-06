@@ -94,6 +94,19 @@ header h1 {
   font-size: 12px;
   white-space: nowrap;
 }
+.fasttoggle {
+  font-size: 12px;
+  white-space: nowrap;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+.fasttoggle.on {
+  background: #fff4cc;
+  border-color: #e0b400;
+}
 .ok {
   color: var(--ok);
 }

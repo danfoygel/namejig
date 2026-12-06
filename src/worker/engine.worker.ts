@@ -3,7 +3,7 @@ import { zipSync, strToU8 } from 'fflate';
 import { computeDesign, couponFile, exportFiles, type Design } from '../pipeline';
 import type { Project } from '../model';
 
-export type WorkerIn = { type: 'compute'; id: number; project: Project } | { type: 'export'; id: number; project: Project; coupon?: boolean };
+export type WorkerIn = { type: 'compute'; id: number; project: Project; fast?: boolean } | { type: 'export'; id: number; project: Project; coupon?: boolean };
 
 export type WorkerOut =
   | { type: 'progress'; id: number; stage: string; frac: number }
@@ -26,7 +26,9 @@ self.onmessage = (ev: MessageEvent<WorkerIn>) => {
 async function run(msg: WorkerIn) {
   if (msg.type === 'compute' && msg.id !== latest) return;
   try {
-    const key = JSON.stringify(msg.project);
+    // Exports always use the full, certified design.
+    const fast = msg.type === 'compute' && !!msg.fast;
+    const key = `${fast}|${JSON.stringify(msg.project)}`;
     const t0 = performance.now();
     let design: Design;
     if (lastDesign && lastDesign.key === key) design = lastDesign.design;
@@ -42,7 +44,7 @@ async function run(msg: WorkerIn) {
           lastStage = kind;
           post({ type: 'progress', id: msg.id, stage, frac });
         }
-      });
+      }, { fast });
       lastDesign = { key, design };
     }
     if (msg.type === 'compute') {

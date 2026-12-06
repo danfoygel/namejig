@@ -25,6 +25,24 @@ describe('pipeline', () => {
     expect(d.pieceResult.lock.ok).toBe(true);
   });
 
+  it('fast preview lays out several names with coloured pieces well under a second', async () => {
+    const p = defaultProject();
+    p.names = [
+      { text: 'Alexandria', pieceSize: 20 },
+      { text: 'Bo', pieceSize: 30 },
+      { text: 'Christopher', pieceSize: 18 },
+    ];
+    const t = performance.now();
+    const d = await computeDesign(p, () => {}, { fast: true });
+    const ms = performance.now() - t;
+    expect(ms).toBeLessThan(1000);
+    expect(d.fast).toBe(true);
+    expect(d.pieces.length).toBeGreaterThan(15);
+    expect(d.colorConflicts).toEqual([]);
+    expect(new Set(d.pieces.map((pc) => pc.color)).size).toBeGreaterThan(2);
+    expect(d.nests).toEqual([]);
+  });
+
   for (const alg of ALGORITHMS)
     it(`certifies "Olivia" + "Max" with the ${alg} algorithm`, async () => {
       const p = defaultProject();

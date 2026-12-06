@@ -57,17 +57,22 @@ export function DesignView() {
         <label>
           <input type="checkbox" checked={nums} onChange={() => setNums(!nums)} /> piece numbers
         </label>
-        <Toggle on={showFailed} set={setShowFailed} color={FAILED} count={r.failedCuts.length} title="Joints that got no unique locking knob">
-          no-knob joints
-        </Toggle>
-        <Toggle on={showLock} set={setShowLock} color={LOCK} count={lockPieces.length} title="Pieces that fail the lock rule, and the knobless joints that break it">
-          lock-rule pieces
-        </Toggle>
-        <Toggle on={showPremerge} set={setShowPremerge} color={PREMERGE} count={r.premerge.length} title="Outlines of the pieces as first partitioned, before any were merged">
-          before merging
-        </Toggle>
+        {/* knobs, the lock rule and merging are not computed for a fast preview */}
+        {!d.fast && (
+          <>
+            <Toggle on={showFailed} set={setShowFailed} color={FAILED} count={r.failedCuts.length} title="Joints that got no unique locking knob">
+              no-knob joints
+            </Toggle>
+            <Toggle on={showLock} set={setShowLock} color={LOCK} count={lockPieces.length} title="Pieces that fail the lock rule, and the knobless joints that break it">
+              lock-rule pieces
+            </Toggle>
+            <Toggle on={showPremerge} set={setShowPremerge} color={PREMERGE} count={r.premerge.length} title="Outlines of the pieces as first partitioned, before any were merged">
+              before merging
+            </Toggle>
+          </>
+        )}
         <span class="muted">
-          {d.pieces.length} pieces · {d.pieceResult.jointCount} joints · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
+          {d.pieces.length} pieces · {d.pieceResult.jointCount} joints{d.fast ? ' (fast preview: straight cuts)' : ''} · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
           {hb ? (
             <b class="hoverdims">
               Piece {hover + 1}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
@@ -286,6 +291,7 @@ export function SheetsView() {
   const d = design.value!;
   const p = project.value;
   const stock = (id: string) => p.materials.stock.find((s) => s.id === id);
+  if (d.fast) return <FastNote what="Cut sheets are" />;
   return (
     <div class="viewwrap sheets">
       {d.nests.map((n) =>
@@ -314,8 +320,19 @@ export function SheetsView() {
   );
 }
 
+function FastNote({ what }: { what: string }) {
+  return (
+    <div class="viewwrap empty">
+      <p>
+        {what} not built in fast preview. Turn off <b>⚡ Fast preview</b> in the header to build the certified puzzle.
+      </p>
+    </div>
+  );
+}
+
 export function ProofView() {
   const d = design.value!;
+  if (d.fast) return <FastNote what="Uniqueness and lock proofs are" />;
   const r = d.pieceResult;
   const pr = r.proof;
   return (
