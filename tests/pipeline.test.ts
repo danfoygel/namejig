@@ -42,6 +42,14 @@ describe('pipeline', () => {
     expect(d.colorConflicts).toEqual([]);
     expect(new Set(d.pieces.map((pc) => pc.color)).size).toBeGreaterThan(2);
     expect(d.nests).toEqual([]);
+    // jigsaw knobs, just not proved unique
+    expect(d.pieceResult.proof.knobs).toBeGreaterThan(0);
+    expect(d.errors).toEqual([]);
+  });
+
+  it('fast preview puts knobs on most joints of a bold name', async () => {
+    const d = await computeDesign(defaultProject(), () => {}, { fast: true });
+    expect(d.pieceResult.proof.knobs).toBeGreaterThan(0.6 * d.pieceResult.jointCount);
   });
 
   for (const alg of ALGORITHMS)

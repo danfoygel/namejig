@@ -196,52 +196,42 @@ function repair(raw: Shape[], name: number[], sil: Silhouette, p: Project, _minJ
 }
 
 /**
- * Preview pieces: the raw partition with tiny cells merged into a neighbour in one pass. Straight
- * cuts, no knobs, no uniqueness proof and no lock rule. `edges` are neighbouring piece pairs.
+ * Preview pieces: the raw partition with tiny cells merged into a neighbour in one pass, then
+ * classic jigsaw cuts with knobs that fit the pieces. No uniqueness proof, no lock rule, no re-seeding.
  */
-export function fastPieces(sil: Silhouette, p: Project): { pieces: Shape[]; name: number[]; edges: [number, number][] } {
-  const { raw, name } = rawPartition(sil, p, p.piecing.seed);
-  const adj = extractJoints(raw, sil.shapes);
-  const alive = raw.map(() => true);
-  const into = raw.map((_, i) => i); // merged piece -> survivor
+export function fastPieces(sil: Silhouette, p: Project): { pieces: Shape[]; name: number[]; joints: Joint[]; knobs: number; errors: string[] } {
+  const { raw: cells, name: cellName } = rawPartition(sil, p, p.piecing.seed);
+  const cellAdj = extractJoints(cells, sil.shapes);
+  const alive = cells.map(() => true);
+  const into = cells.map((_, i) => i); // merged cell -> survivor
   const find = (i: number): number => (into[i] === i ? i : (into[i] = find(into[i])));
-  const order = raw.map((s, i) => ({ i, a: shapeArea(s) })).sort((x, y) => x.a - y.a);
+  const order = cells.map((s, i) => ({ i, a: shapeArea(s) })).sort((x, y) => x.a - y.a);
   for (const { i } of order) {
-    const size = p.names[name[i]]?.pieceSize ?? 25;
-    if (!alive[i] || shapeArea(raw[i]) >= 0.3 * size * size) continue;
+    const size = p.names[cellName[i]]?.pieceSize ?? 25;
+    if (!alive[i] || shapeArea(cells[i]) >= 0.3 * size * size) continue;
     const tot = new Map<number, number>();
-    for (const jid of adj.byPiece[i]) {
-      const j = adj.joints[jid];
+    for (const jid of cellAdj.byPiece[i]) {
+      const j = cellAdj.joints[jid];
       const o = find(j.a === i ? j.b : j.a);
-      if (o !== i) tot.set(o, (tot.get(o) ?? 0) + j.length + (name[o] === name[i] ? 1e6 : 0));
+      if (o !== i) tot.set(o, (tot.get(o) ?? 0) + j.length + (cellName[o] === cellName[i] ? 1e6 : 0));
     }
     for (const [o] of [...tot.entries()].sort((x, y) => y[1] - x[1])) {
-      const u = cleanShapes(union([raw[o]], [raw[i]]));
+      const u = cleanShapes(union([cells[o]], [cells[i]]));
       if (u.length !== 1 || u[0].holes.length) continue;
-      raw[o] = u[0];
+      cells[o] = u[0];
       alive[i] = false;
       into[i] = o;
       break;
     }
   }
-  const idx = new Map<number, number>();
-  const pieces: Shape[] = [];
-  const names: number[] = [];
-  raw.forEach((s, i) => {
-    if (!alive[i]) return;
-    idx.set(i, pieces.length);
-    pieces.push(s);
-    names.push(name[i]);
-  });
-  const seen = new Set<string>();
-  const edges: [number, number][] = [];
-  for (const j of adj.joints) {
-    const a = idx.get(find(j.a))!,
-      b = idx.get(find(j.b))!;
-    const k = a < b ? `${a},${b}` : `${b},${a}`;
-    if (a !== b && !seen.has(k)) (seen.add(k), edges.push([a, b]));
-  }
-  return { pieces, name: names, edges };
+  const raw = cells.filter((_, i) => alive[i]);
+  const name = cellName.filter((_, i) => alive[i]);
+  const adj = extractJoints(raw, sil.shapes);
+  const lim: KnobLimits = { minNeck: p.piecing.minNeck, minWall: p.piecing.minWall, lockMargin: 1.2 };
+  const r = placeAllProved(adj, raw, lim, p.proof.tau, new Rng(p.piecing.seed * 104729 + 3), 0, () => {}, false);
+  const errors: string[] = [];
+  const pieces = assemblePieces(raw, adj, r.cuts, errors);
+  return { pieces, name, joints: adj.joints, knobs: r.proof.knobs, errors };
 }
 
 export function makePieces(sil: Silhouette, p: Project, progress: Progress = () => {}): PieceResult {
@@ -324,9 +314,21 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
 
   // ---- final pieces ----
   progress('Building pieces', 0.95);
-  // Each piece's ring, rebuilt from its runs with every joint replaced by its cut curve. Neighbours
-  // share the exact same points along each cut, so the pieces tile the silhouette with no gaps.
-  const pieces: Shape[] = raw.map((r, i) => {
+  const pieces = assemblePieces(raw, adj, cuts, errors);
+
+  const lock = lockRule(adj, knobs, raw.length, softJoint);
+  if (!lock.ok) errors.push(`Lock rule failed for ${lock.unlocked.length + lock.weak.length} piece(s).`);
+  proof.ms = performance.now() - t0;
+  progress('Done', 1);
+  return { raw, pieces, name, joints: adj.joints, knobs, cuts, adj, lock, proof, failedJoints: bad, premerge, errors, warnings };
+}
+
+/**
+ * Each piece's ring, rebuilt from its runs with every joint replaced by its cut curve. Neighbours
+ * share the exact same points along each cut, so the pieces tile the silhouette with no gaps.
+ */
+function assemblePieces(raw: Shape[], adj: Adjacency, cuts: Pt[][], errors: string[]): Shape[] {
+  return raw.map((r, i) => {
     const runs = adj.runs[i];
     if (!runs) return r;
     const ring: Pt[] = [];
@@ -339,12 +341,6 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
     if (s.length !== 1 || s[0].holes.length) errors.push(`Piece ${i + 1} came out in ${s.length} parts.`);
     return s.sort((x, y) => shapeArea(y) - shapeArea(x))[0] ?? r;
   });
-
-  const lock = lockRule(adj, knobs, raw.length, softJoint);
-  if (!lock.ok) errors.push(`Lock rule failed for ${lock.unlocked.length + lock.weak.length} piece(s).`);
-  proof.ms = performance.now() - t0;
-  progress('Done', 1);
-  return { raw, pieces, name, joints: adj.joints, knobs, cuts, adj, lock, proof, failedJoints: bad, premerge, errors, warnings };
 }
 
 /**
@@ -398,6 +394,7 @@ interface Accepted {
  * Curve every joint. Joints of at least minJoint get a knob, and their whole cut is proved distinct
  * from every other knobbed cut (any rotation, translation or flip) and from its own mirror image.
  * Remaining joints get a gently bowed edge with no tab (they are not fits, so they need no proof).
+ * With `prove` false (fast preview) the first knob that fits the pieces is kept, unproved.
  */
 function placeAllProved(
   adj: Adjacency,
@@ -407,6 +404,7 @@ function placeAllProved(
   base: Rng,
   attempt: number,
   progress: Progress,
+  prove = true,
 ): { knobs: (Knob | null)[]; cuts: Pt[][]; failed: Joint[]; proof: ProofReport } {
   const rep = emptyProof(tau);
   const stats = { evals: 0 };
@@ -463,13 +461,15 @@ function placeAllProved(
         rep.rejects.geometry++;
         continue;
       }
-      t0 = performance.now();
-      const sig = makeSig(cut.curve, false);
-      prof.sig += performance.now() - t0;
-      if (!certify(sig)) continue;
+      if (prove) {
+        t0 = performance.now();
+        const sig = makeSig(cut.curve, false);
+        prof.sig += performance.now() - t0;
+        if (!certify(sig)) continue;
+        accepted.push({ joint: j.id, sig });
+      }
       knobs[j.id] = cut.knob;
       ctx.cur[j.id] = cut.curve;
-      accepted.push({ joint: j.id, sig });
     }
     if (!knobs[j.id]) {
       failed.push(j);
@@ -492,7 +492,7 @@ function placeAllProved(
       }
     }
   }
-  rep.knobs = accepted.length;
+  rep.knobs = knobs.filter(Boolean).length;
   rep.timing = prof;
   rep.evals = stats.evals;
   rep.failures = failed.map((j) => ({ kind: 'knob' as const, i: j.id, j: j.id }));
