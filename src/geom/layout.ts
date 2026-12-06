@@ -16,6 +16,7 @@ import {
 } from './clip';
 import type { GlyphShape, TextLayout } from './text';
 import { connector } from './connect';
+import { bodies, COL, profile, profileGap } from './profile';
 
 const NOMINAL_EM = 100; // mm em size used before scaling
 
@@ -43,13 +44,17 @@ export interface Silhouette {
 
 export { NOMINAL_EM };
 
-/** Stack names into one connected shape (nominal size). */
+/**
+ * Stack names into one connected shape (nominal size). `fast` estimates where each name meets the
+ * ones above from outline profiles instead of proving a `neck`-wide connection.
+ */
 export function arrange(
   layouts: TextLayout[],
   arrangement: Arrangement,
   extraOverlap: number,
   neck: number,
   slide = true,
+  fast = false,
 ): NamePlacement[] {
   const placed: NamePlacement[] = [];
   if (!layouts.length) return placed;
@@ -96,6 +101,12 @@ export function arrange(
   const reach = !slide ? 0 : arrangement === 'center' ? 0.35 : arrangement === 'stagger' || arrangement === 'cascade' ? 0.08 : 0;
   for (let i = 1; i < layouts.length; i++) {
     if (reach > 0) nudge[i] = bestSlide(acc, mk(i, 0).shapes, reach * maxW, neck * 1.5 + extraOverlap * NOMINAL_EM + 0.03 * NOMINAL_EM);
+    const gap = fast ? profileGap(acc, mk(i, 0).shapes, neck, 'y') : NaN;
+    if (!Number.isNaN(gap)) {
+      placed.push(mk(i, -gap - neck * 0.6 - extraOverlap * NOMINAL_EM));
+      acc = union(acc, placed[i].shapes);
+      continue;
+    }
     // Binary search the vertical offset: far = not touching; near = heavy overlap.
     const accBB = shapesBBox(acc);
     const bb = shapesBBox(layouts[i].shapes);
@@ -119,44 +130,6 @@ export function arrange(
     acc = union(acc, p.shapes);
   }
   return placed;
-}
-
-const COL = 0.5; // profile column width (nominal units)
-
-/** Ignore detached dots (i, j…) when judging where names meet. */
-function bodies(ss: Shape[]): Shape[] {
-  const a = ss.map(shapeArea);
-  const m = Math.max(0, ...a);
-  return ss.filter((_, i) => a[i] >= 0.08 * m);
-}
-
-/**
- * Lowest (`bottom`) or highest (`top`) boundary y in each column x ∈ [k·COL, (k+1)·COL), keyed by k.
- * Columns the shapes don't cover are NaN.
- */
-function profile(ss: Shape[], k0: number, n: number, which: 'top' | 'bottom'): Float64Array {
-  const out = new Float64Array(n).fill(NaN);
-  const put = (k: number, y: number) => {
-    const j = k - k0;
-    if (j < 0 || j >= n) return;
-    const v = out[j];
-    if (Number.isNaN(v) || (which === 'top' ? y < v : y > v)) out[j] = y;
-  };
-  for (const s of ss)
-    for (const r of [s.outer, ...s.holes])
-      for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-        const a = r[j],
-          b = r[i];
-        const x0 = Math.min(a.x, b.x),
-          x1 = Math.max(a.x, b.x);
-        // sample at column centres the edge spans, plus its endpoints' columns
-        for (let k = Math.floor(x0 / COL); k <= Math.floor(x1 / COL); k++) {
-          const xc = Math.min(x1, Math.max(x0, (k + 0.5) * COL));
-          const t = x1 > x0 ? (xc - a.x) / (b.x - a.x) : 0;
-          put(k, a.y + t * (b.y - a.y));
-        }
-      }
-  return out;
 }
 
 /**
@@ -213,8 +186,8 @@ export interface SizedLayout {
   sil: Silhouette;
 }
 
-/** Scale + position the arranged names inside the body, per sizing mode. */
-export function sizeAndPlace(p: Project, placed: NamePlacement[], capHeightNominal: number): Silhouette {
+/** Scale + position the arranged names inside the body, per sizing mode. `fast` skips the thin-neck check. */
+export function sizeAndPlace(p: Project, placed: NamePlacement[], capHeightNominal: number, fast = false): Silhouette {
   const warnings: string[] = [];
   const all = union(placed.flatMap((n) => n.shapes));
   const bb = shapesBBox(all);
@@ -267,7 +240,7 @@ export function sizeAndPlace(p: Project, placed: NamePlacement[], capHeightNomin
   });
 
   // Thin necks: compare against an opening at the minimum neck width.
-  const opened = opening(shapes, p.piecing.minNeck);
+  const opened = fast ? shapes : opening(shapes, p.piecing.minNeck);
   const lost = shapesArea(shapes) - shapesArea(opened);
   if (opened.length > shapes.length || lost > 0.03 * shapesArea(shapes))
     warnings.push(

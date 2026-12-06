@@ -51,7 +51,7 @@ export function DesignView() {
           <input type="checkbox" checked={nums} onChange={() => setNums(!nums)} /> piece numbers
         </label>
         <span class="muted">
-          {d.pieces.length} pieces · {d.pieceResult.jointCount} joints · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
+          {d.pieces.length} pieces · {d.pieceResult.jointCount} joints{d.fast ? ' (fast preview: straight cuts)' : ''} · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
           {hb ? (
             <b class="hoverdims">
               Piece {hover + 1}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
@@ -226,6 +226,7 @@ export function SheetsView() {
   const d = design.value!;
   const p = project.value;
   const stock = (id: string) => p.materials.stock.find((s) => s.id === id);
+  if (d.fast) return <FastNote what="Cut sheets are" />;
   return (
     <div class="viewwrap sheets">
       {d.nests.map((n) =>
@@ -254,8 +255,19 @@ export function SheetsView() {
   );
 }
 
+function FastNote({ what }: { what: string }) {
+  return (
+    <div class="viewwrap empty">
+      <p>
+        {what} not built in fast preview. Turn off <b>⚡ Fast preview</b> in the header to build the certified puzzle.
+      </p>
+    </div>
+  );
+}
+
 export function ProofView() {
   const d = design.value!;
+  if (d.fast) return <FastNote what="Uniqueness and lock proofs are" />;
   const r = d.pieceResult;
   const pr = r.proof;
   return (

@@ -28,6 +28,24 @@ export function migrate(p: Partial<Project>): Project {
 }
 
 export const project = signal<Project>(load());
+
+const FAST_KEY = 'namejig.fastPreview';
+function loadFast(): boolean {
+  try {
+    return localStorage.getItem(FAST_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+/** Fast preview: straight-cut pieces in well under a second, for browsing fonts. Not certified or exportable. */
+export const fastPreview = signal<boolean>(loadFast());
+effect(() => {
+  try {
+    localStorage.setItem(FAST_KEY, fastPreview.value ? '1' : '0');
+  } catch {
+    /* ignore */
+  }
+});
 export const design = signal<Design | null>(null);
 export const status = signal<{ busy: boolean; stage: string; frac: number; error: string; ms: number }>({
   busy: false,
@@ -101,6 +119,7 @@ function cancelCompute() {
 let timer: ReturnType<typeof setTimeout> | undefined;
 effect(() => {
   const p = project.value;
+  const fast = fastPreview.value;
   try {
     localStorage.setItem(KEY, JSON.stringify(p));
   } catch {
@@ -112,8 +131,8 @@ effect(() => {
     pendingCompute = nextId++;
     computing = true;
     status.value = { ...status.value, busy: true, stage: 'Starting', frac: 0, error: '' };
-    send({ type: 'compute', id: pendingCompute, project: p });
-  }, 250);
+    send({ type: 'compute', id: pendingCompute, project: p, fast });
+  }, fast ? 60 : 250);
 });
 
 export function requestZip(coupon = false): Promise<Uint8Array> {

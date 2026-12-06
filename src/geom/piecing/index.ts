@@ -189,6 +189,55 @@ function repair(raw: Shape[], name: number[], sil: Silhouette, p: Project, _minJ
   return extractJoints(raw, sil.shapes);
 }
 
+/**
+ * Preview pieces: the raw partition with tiny cells merged into a neighbour in one pass. Straight
+ * cuts, no knobs, no uniqueness proof and no lock rule. `edges` are neighbouring piece pairs.
+ */
+export function fastPieces(sil: Silhouette, p: Project): { pieces: Shape[]; name: number[]; edges: [number, number][] } {
+  const { raw, name } = rawPartition(sil, p, p.piecing.seed);
+  const adj = extractJoints(raw, sil.shapes);
+  const alive = raw.map(() => true);
+  const into = raw.map((_, i) => i); // merged piece -> survivor
+  const find = (i: number): number => (into[i] === i ? i : (into[i] = find(into[i])));
+  const order = raw.map((s, i) => ({ i, a: shapeArea(s) })).sort((x, y) => x.a - y.a);
+  for (const { i } of order) {
+    const size = p.names[name[i]]?.pieceSize ?? 25;
+    if (!alive[i] || shapeArea(raw[i]) >= 0.3 * size * size) continue;
+    const tot = new Map<number, number>();
+    for (const jid of adj.byPiece[i]) {
+      const j = adj.joints[jid];
+      const o = find(j.a === i ? j.b : j.a);
+      if (o !== i) tot.set(o, (tot.get(o) ?? 0) + j.length + (name[o] === name[i] ? 1e6 : 0));
+    }
+    for (const [o] of [...tot.entries()].sort((x, y) => y[1] - x[1])) {
+      const u = cleanShapes(union([raw[o]], [raw[i]]));
+      if (u.length !== 1 || u[0].holes.length) continue;
+      raw[o] = u[0];
+      alive[i] = false;
+      into[i] = o;
+      break;
+    }
+  }
+  const idx = new Map<number, number>();
+  const pieces: Shape[] = [];
+  const names: number[] = [];
+  raw.forEach((s, i) => {
+    if (!alive[i]) return;
+    idx.set(i, pieces.length);
+    pieces.push(s);
+    names.push(name[i]);
+  });
+  const seen = new Set<string>();
+  const edges: [number, number][] = [];
+  for (const j of adj.joints) {
+    const a = idx.get(find(j.a))!,
+      b = idx.get(find(j.b))!;
+    const k = a < b ? `${a},${b}` : `${b},${a}`;
+    if (a !== b && !seen.has(k)) (seen.add(k), edges.push([a, b]));
+  }
+  return { pieces, name: names, edges };
+}
+
 export function makePieces(sil: Silhouette, p: Project, progress: Progress = () => {}): PieceResult {
   const t0 = performance.now();
   const errors: string[] = [];
