@@ -3,6 +3,7 @@ import opentype from 'opentype.js';
 import type { Pt, Ring, Shape } from './types';
 import { union, unionRings } from './clip';
 import { connector } from './connect';
+import { profileGap } from './profile';
 
 export interface FontRef {
   id: string;
@@ -146,8 +147,9 @@ export interface TextLayout {
 /**
  * Lay out `text` with the baseline at y=0, starting at x=0, with em size `size` mm.
  * `tracking` is extra spacing in em units (negative pulls letters together to weld them).
+ * `fast` estimates the auto-weld from outline profiles instead of proving a `weldNeck`-wide joint.
  */
-export function layoutText(font: LoadedFont, text: string, size: number, tracking: number, weldNeck = 0): TextLayout {
+export function layoutText(font: LoadedFont, text: string, size: number, tracking: number, weldNeck = 0, fast = false): TextLayout {
   const glyphs: GlyphShape[] = [];
   const missing: string[] = [];
   let x = 0;
@@ -175,7 +177,16 @@ export function layoutText(font: LoadedFont, text: string, size: number, trackin
     const rings = pathToRings(path);
     if (rings.length) {
       let shapes = unionRings(rings);
-      if (weldNeck > 0 && glyphs.length) {
+      if (weldNeck > 0 && glyphs.length && fast) {
+        const gap = profileGap(glyphs.flatMap((q) => q.shapes), shapes, weldNeck, 'x');
+        const adv = (g.advanceWidth ?? size * 0.5) * scale;
+        // Letters that merely touch (gap ≈ 0) are not welded: pull them in like the full weld does.
+        if (gap > -0.25 * weldNeck && gap < 0.8 * adv) {
+          const dx = -gap - weldNeck * 0.5;
+          shapes = shapes.map((s) => ({ outer: s.outer.map((q) => ({ x: q.x + dx, y: q.y })), holes: s.holes.map((h) => h.map((q) => ({ x: q.x + dx, y: q.y }))) }));
+          x += dx;
+        }
+      } else if (weldNeck > 0 && glyphs.length) {
         // Auto-weld: pull this glyph left until its body joins the previous letters.
         const acc = union(glyphs.flatMap((q) => q.shapes));
         const joins = connector(acc, shapes, weldNeck);

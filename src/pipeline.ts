@@ -4,7 +4,7 @@ import type { Pt, Shape } from './geom/types';
 import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/text';
 import { arrange, NOMINAL_EM, sizeAndPlace, type Silhouette } from './geom/layout';
 import { buildFrame, type FrameGeom, type Part } from './geom/frame';
-import { makePieces, rawPartition, type PieceResult, type Progress } from './geom/piecing';
+import { fastPieces, makePieces, rawPartition, type PieceResult, type Progress } from './geom/piecing';
 import { colorPieces } from './geom/color';
 import { nest, applyPlacement, type NestResult } from './geom/nest';
 import { offset, shapeArea, shapesBBox, translateShapes } from './geom/clip';
@@ -29,13 +29,21 @@ export interface Design {
   frame: FrameGeom;
   pieces: PieceView[];
   pieceKey: string;
-  pieceResult: Omit<PieceResult, 'raw' | 'pieces' | 'knobs' | 'cuts' | 'adj' | 'joints'> & { jointCount: number };
+  pieceResult: Omit<PieceResult, 'raw' | 'pieces' | 'knobs' | 'cuts' | 'adj' | 'joints' | 'failedJoints'> & {
+    jointCount: number;
+    /** cut curves of the joints that got no unique locking knob */
+    failedCuts: Pt[][];
+    /** cut curves of the knobless joints that break the lock rule */
+    lockCuts: Pt[][];
+  };
   colorConflicts: [number, number][];
   nests: { stockId: string; result: NestResult }[];
   partIndex: Record<string, Part>;
   warnings: string[];
   errors: string[];
   coverSize: { w: number; h: number };
+  /** Fast preview: straight cuts, not proved unique or locked, not nested. Never exported. */
+  fast: boolean;
 }
 
 const memo = new Map<string, unknown>();
@@ -52,16 +60,22 @@ export async function getFont(p: Project): Promise<LoadedFont> {
   return loadFont({ id: p.font.id, weight: p.font.weight }, text, p.font.ext);
 }
 
-function layouts(font: LoadedFont, p: Project): TextLayout[] {
-  return p.names.filter((n) => n.text.trim()).map((n) => cached(`lay|${p.font.id}|${p.font.weight}|${p.tracking}|${p.piecing.minNeck}|${n.text}|${!!font.ext}`, () => layoutText(font, n.text.trim(), NOMINAL_EM, p.tracking, Math.max(3.5, p.piecing.minNeck * 1.2))));
+function layouts(font: LoadedFont, p: Project, fast: boolean): TextLayout[] {
+  return p.names
+    .filter((n) => n.text.trim())
+    .map((n) =>
+      cached(`lay|${fast}|${p.font.id}|${p.font.weight}|${p.tracking}|${p.piecing.minNeck}|${n.text}|${!!font.ext}`, () =>
+        layoutText(font, n.text.trim(), NOMINAL_EM, p.tracking, Math.max(3.5, p.piecing.minNeck * 1.2), fast),
+      ),
+    );
 }
 
-export function silhouetteFor(font: LoadedFont, p: Project, kind: Arrangement = p.arrangement): Silhouette {
-  const ls = layouts(font, p);
-  const key = `sil|${p.font.id}|${p.font.weight}|${p.tracking}|${p.names.map((n) => n.text).join('/')}|${kind}|${p.lineOverlap}|${p.slideNames}|${JSON.stringify(p.sizing)}|${JSON.stringify(p.margins)}|${JSON.stringify(p.frame.holes)}|${p.piecing.minNeck}|${p.piecing.splitWords}`;
+export function silhouetteFor(font: LoadedFont, p: Project, kind: Arrangement = p.arrangement, fast = false): Silhouette {
+  const ls = layouts(font, p, fast);
+  const key = `sil|${fast}|${p.font.id}|${p.font.weight}|${p.tracking}|${p.names.map((n) => n.text).join('/')}|${kind}|${p.lineOverlap}|${p.slideNames}|${JSON.stringify(p.sizing)}|${JSON.stringify(p.margins)}|${JSON.stringify(p.frame.holes)}|${p.piecing.minNeck}|${p.piecing.splitWords}`;
   return cached(key, () => {
-    const placed = arrange(ls, kind, p.lineOverlap, p.piecing.minNeck * 0.8, p.slideNames);
-    const sil = sizeAndPlace(p, placed, ls[0]?.capHeight ?? 70);
+    const placed = arrange(ls, kind, p.lineOverlap, p.piecing.minNeck * 0.8, p.slideNames, fast);
+    const sil = sizeAndPlace(p, placed, ls[0]?.capHeight ?? 70, fast);
     const missing = [...new Set(ls.flatMap((l) => l.missing))];
     if (missing.length) sil.warnings.push(`The font has no glyph for: ${missing.join(' ')}`);
     return sil;
@@ -95,25 +109,27 @@ function engraveShapes(font: LoadedFont, p: Project, W: number, H: number): Shap
   return out;
 }
 
-export async function computeDesign(p: Project, progress: Progress = () => {}): Promise<Design> {
+export async function computeDesign(p: Project, progress: Progress = () => {}, opts: { fast?: boolean } = {}): Promise<Design> {
+  const fast = !!opts.fast;
   progress('Loading font', 0);
   const font = await getFont(p);
   const warnings: string[] = [];
   const errors: string[] = [];
   if (!p.names.some((n) => n.text.trim())) throw new Error('Enter at least one name.');
   progress('Laying out names', 0);
-  const sil = silhouetteFor(font, p);
+  const sil = silhouetteFor(font, p, p.arrangement, fast);
   warnings.push(...sil.warnings);
 
   const multi = p.names.filter((n) => n.text.trim()).length > 1;
   const arrangementThumbs = multi
     ? ARRANGEMENTS.map((kind, i) => {
         progress(`Arrangement previews (${i + 1}/${ARRANGEMENTS.length})`, 0);
-        return { kind, shapes: silhouetteFor(font, p, kind).shapes };
+        return { kind, shapes: silhouetteFor(font, p, kind, fast).shapes };
       })
     : [];
 
   const pieceKey = JSON.stringify([
+    fast,
     sil.shapes.length,
     sil.W,
     sil.H,
@@ -133,7 +149,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}): 
     alg,
     pieces: cached(`thumb|${alg}|${pieceKey}`, () => rawPartition(sil, p, p.piecing.seed, alg).raw),
   }));
-  const pr = cached(`pieces|${pieceKey}`, () => makePieces(sil, p, progress));
+  const pr = fast ? fastPieceResult(sil, p) : cached(`pieces|${pieceKey}`, () => makePieces(sil, p, progress));
   errors.push(...pr.errors);
   warnings.push(...pr.warnings);
   // Merges grow pieces: say so, per name, when its pieces came out much larger than asked for
@@ -154,24 +170,26 @@ export async function computeDesign(p: Project, progress: Progress = () => {}): 
   const palette = p.materials.stock.filter((s) => s.forPieces).map((s) => s.id);
   if (!palette.length) errors.push('No stock sheet is marked "for pieces".');
   const overrides = p.colors.overrideKey === hash(pieceKey) ? p.colors.overrides : {};
-  const edges = pr.joints.map((j) => [j.a, j.b] as [number, number]);
+  const edges = 'edges' in pr ? pr.edges : pr.joints.map((j) => [j.a, j.b] as [number, number]);
   const col = colorPieces(pr.pieces.length, edges, palette, p.colors.seed, overrides);
   if (col.conflicts.length) warnings.push(`${col.conflicts.length} pair(s) of neighbouring pieces share a colour.`);
 
   const engrave = engraveShapes(font, p, sil.W, sil.H);
   const frame = buildFrame(p, sil.W, sil.H, sil.shapes, engrave);
   const parts: Part[] = [...frame.parts];
-  pr.pieces.forEach((s, i) => {
-    parts.push({
-      id: `P${i + 1}`,
-      label: `Piece ${i + 1}`,
-      role: 'piece',
-      piece: i,
-      region: offset([s], -p.fit.pieceGap / 2),
-      scores: [],
-      engrave: [],
+  // fast previews are never nested or exported, so pieces need no part outlines
+  if (!fast)
+    pr.pieces.forEach((s, i) => {
+      parts.push({
+        id: `P${i + 1}`,
+        label: `Piece ${i + 1}`,
+        role: 'piece',
+        piece: i,
+        region: offset([s], -p.fit.pieceGap / 2),
+        scores: [],
+        engrave: [],
+      });
     });
-  });
 
   // thickness checks
   const stock = (id: string) => p.materials.stock.find((s) => s.id === id);
@@ -185,7 +203,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}): 
   for (const role of ['L1', 'L2', 'L3', 's3b', 's3c'] as const) if (!stock(a[role])) errors.push(`No stock assigned for ${role}.`);
 
   // nesting per stock
-  const nests = cached(`nest|${pieceKey}|${JSON.stringify([col.colors, p.fit, p.materials, p.frame, p.engrave, sil.W, sil.H])}`, () => {
+  const nests = fast ? [] : cached(`nest|${pieceKey}|${JSON.stringify([col.colors, p.fit, p.materials, p.frame, p.engrave, sil.W, sil.H])}`, () => {
     const byStock = new Map<string, Part[]>();
     for (const part of parts) {
       const sid = part.role === 'piece' ? col.colors[part.piece!] : a[part.role as keyof typeof a];
@@ -225,13 +243,57 @@ export async function computeDesign(p: Project, progress: Progress = () => {}): 
     frame,
     pieces: pr.pieces.map((s, i) => ({ shape: s, color: col.colors[i], name: pr.name[i] })),
     pieceKey: hash(pieceKey),
-    pieceResult: { name: pr.name, lock: pr.lock, proof: pr.proof, errors: pr.errors, warnings: pr.warnings, jointCount: pr.joints.length },
+    pieceResult: {
+      name: pr.name,
+      lock: pr.lock,
+      proof: pr.proof,
+      errors: pr.errors,
+      warnings: pr.warnings,
+      jointCount: edges.length,
+      premerge: pr.premerge,
+      failedCuts: pr.failedJoints.map((id) => pr.cuts[id]),
+      lockCuts: pr.lock.knobless.map((id) => pr.cuts[id]),
+    },
     colorConflicts: col.conflicts,
     nests,
     partIndex,
     warnings: [...new Set(warnings)],
     errors: [...new Set(errors)],
     coverSize: { w: frame.cover.w, h: frame.cover.h },
+    fast,
+  };
+}
+
+/** The shape of a PieceResult for the fast preview: plain cells, nothing proved. */
+function fastPieceResult(sil: Silhouette, p: Project): Pick<PieceResult, 'pieces' | 'name' | 'lock' | 'proof' | 'errors' | 'warnings' | 'joints' | 'cuts' | 'failedJoints' | 'premerge'> & { edges: [number, number][] } {
+  const t0 = performance.now();
+  const { pieces, name, edges } = fastPieces(sil, p);
+  return {
+    pieces,
+    name,
+    joints: [],
+    cuts: [],
+    failedJoints: [],
+    premerge: [],
+    edges,
+    lock: { ok: false, unlocked: [], weak: [], ground: [], knobless: [] },
+    proof: {
+      ok: false,
+      tau: p.proof.tau,
+      knobs: 0,
+      jointPairs: 0,
+      jointByInvariant: 0,
+      jointByBnb: 0,
+      chiralChecked: 0,
+      evals: 0,
+      redraws: 0,
+      failures: [],
+      ms: performance.now() - t0,
+      rejects: { geometry: 0, chiral: 0, border: 0 },
+      merges: 0,
+    },
+    errors: [],
+    warnings: [],
   };
 }
 

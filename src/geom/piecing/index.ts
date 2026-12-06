@@ -14,6 +14,8 @@ export interface LockReport {
   unlocked: number[];
   weak: number[];
   ground: number[];
+  /** knobless joints long enough to need a knob: each one breaks the rule for a piece beside it */
+  knobless: number[];
 }
 
 export interface ProofReport {
@@ -52,6 +54,10 @@ export interface PieceResult {
   adj: Adjacency;
   lock: LockReport;
   proof: ProofReport;
+  /** joints that got no unique locking knob (ids into `joints`) */
+  failedJoints: number[];
+  /** the chosen layout's partition before any pieces were merged */
+  premerge: Shape[];
   errors: string[];
   warnings: string[];
 }
@@ -214,6 +220,55 @@ function repair(ps: Parts, sil: Silhouette, p: Project, _minJoint: number, stuck
   return extractJoints(raw, sil.shapes);
 }
 
+/**
+ * Preview pieces: the raw partition with tiny cells merged into a neighbour in one pass. Straight
+ * cuts, no knobs, no uniqueness proof and no lock rule. `edges` are neighbouring piece pairs.
+ */
+export function fastPieces(sil: Silhouette, p: Project): { pieces: Shape[]; name: number[]; edges: [number, number][] } {
+  const { raw, name } = rawPartition(sil, p, p.piecing.seed);
+  const adj = extractJoints(raw, sil.shapes);
+  const alive = raw.map(() => true);
+  const into = raw.map((_, i) => i); // merged piece -> survivor
+  const find = (i: number): number => (into[i] === i ? i : (into[i] = find(into[i])));
+  const order = raw.map((s, i) => ({ i, a: shapeArea(s) })).sort((x, y) => x.a - y.a);
+  for (const { i } of order) {
+    const size = p.names[name[i]]?.pieceSize ?? 25;
+    if (!alive[i] || shapeArea(raw[i]) >= 0.3 * size * size) continue;
+    const tot = new Map<number, number>();
+    for (const jid of adj.byPiece[i]) {
+      const j = adj.joints[jid];
+      const o = find(j.a === i ? j.b : j.a);
+      if (o !== i) tot.set(o, (tot.get(o) ?? 0) + j.length + (name[o] === name[i] ? 1e6 : 0));
+    }
+    for (const [o] of [...tot.entries()].sort((x, y) => y[1] - x[1])) {
+      const u = cleanShapes(union([raw[o]], [raw[i]]));
+      if (u.length !== 1 || u[0].holes.length) continue;
+      raw[o] = u[0];
+      alive[i] = false;
+      into[i] = o;
+      break;
+    }
+  }
+  const idx = new Map<number, number>();
+  const pieces: Shape[] = [];
+  const names: number[] = [];
+  raw.forEach((s, i) => {
+    if (!alive[i]) return;
+    idx.set(i, pieces.length);
+    pieces.push(s);
+    names.push(name[i]);
+  });
+  const seen = new Set<string>();
+  const edges: [number, number][] = [];
+  for (const j of adj.joints) {
+    const a = idx.get(find(j.a))!,
+      b = idx.get(find(j.b))!;
+    const k = a < b ? `${a},${b}` : `${b},${a}`;
+    if (a !== b && !seen.has(k)) (seen.add(k), edges.push([a, b]));
+  }
+  return { pieces, name: names, edges };
+}
+
 export function makePieces(sil: Silhouette, p: Project, progress: Progress = () => {}): PieceResult {
   const t0 = performance.now();
   const errors: string[] = [];
@@ -233,7 +288,7 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   // re-seed the partition (the user's seed picks the first variant, so results stay reproducible).
   const VARIANTS = 6;
   const MAX_MERGES = 3;
-  let best: { raw: Shape[]; name: number[]; adj: Adjacency; knobs: (Knob | null)[]; cuts: Pt[][]; proof: ProofReport; failed: number } | null = null;
+  let best: { raw: Shape[]; name: number[]; adj: Adjacency; knobs: (Knob | null)[]; cuts: Pt[][]; proof: ProofReport; failed: number; bad: number[]; premerge: Shape[] } | null = null;
   const vlog: { v: number; merges: number; ms: number; bad: number[]; lock: boolean; pieces: number }[] = [];
   let rawCount0 = 0,
     repairedCount = 0;
@@ -242,6 +297,7 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
     const label = ` · layout ${v + 1}`;
     let { raw, name, unit } = rawPartition(sil, p, p.piecing.seed + v * 100003);
     const split = p.piecing.splitWords;
+    const premerge = raw.slice();
     lap('partition');
     rawCount0 = raw.length;
     const stuck = new Set<string>();
@@ -273,13 +329,13 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
     vlog.push({ v, merges, ms: Math.round(performance.now() - tv), bad: bad.map((j) => Math.round(j.length * 10) / 10), lock: bad.length ? lockRule(adj, r.knobs, raw.length, softJoint).ok : true, pieces: raw.length });
     // fewest failed joints; on a tie, the finer layout
     if (!best || bad.length < best.failed || (bad.length === best.failed && raw.length > best.raw.length))
-      best = { raw, name, adj, knobs: r.knobs, cuts: r.cuts, proof: r.proof, failed: bad.length };
+      best = { raw, name, adj, knobs: r.knobs, cuts: r.cuts, proof: r.proof, failed: bad.length, bad: bad.map((j) => j.id), premerge };
     if (!bad.length) {
       best.proof.variant = v;
       break;
     }
   }
-  const { raw, name, adj, knobs, cuts, proof } = best!;
+  const { raw, name, adj, knobs, cuts, proof, bad, premerge } = best!;
   // Joints that could not take a knob but are short enough to be plain contacts (and the lock rule
   // still holds without them) carry no knob; they cannot interlock, so they are not fits.
   proof.softContacts = adj.joints.filter((j) => !knobs[j.id] && j.length >= minJoint).length;
@@ -314,7 +370,7 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   if (!lock.ok) errors.push(`Lock rule failed for ${lock.unlocked.length + lock.weak.length} piece(s).`);
   proof.ms = performance.now() - t0;
   progress('Done', 1);
-  return { raw, pieces, name, joints: adj.joints, knobs, cuts, adj, lock, proof, errors, warnings };
+  return { raw, pieces, name, joints: adj.joints, knobs, cuts, adj, lock, proof, failedJoints: bad, premerge, errors, warnings };
 }
 
 /**
@@ -497,10 +553,12 @@ export function lockRule(adj: Adjacency, knobs: (Knob | null)[], n: number, minJ
   const weak: number[] = [];
   for (let i = 0; i < n; i++) if (adj.counter[i] > 0.5 && adj.byPiece[i].length > 0 && nb[i].length < 1) weak.push(i);
   // joints without a knob are always a violation
+  const knobless: number[] = [];
   for (const j of adj.joints)
     if (!knobs[j.id] && j.length >= minJoint) {
+      knobless.push(j.id);
       if (!unlocked.includes(j.a)) weak.push(j.a);
     }
-  return { ok: !unlocked.length && !weak.length, unlocked, weak: [...new Set(weak)], ground };
+  return { ok: !unlocked.length && !weak.length, unlocked, weak: [...new Set(weak)], ground, knobless };
 }
 

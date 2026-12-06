@@ -94,6 +94,19 @@ header h1 {
   font-size: 12px;
   white-space: nowrap;
 }
+.fasttoggle {
+  font-size: 12px;
+  white-space: nowrap;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+}
+.fasttoggle.on {
+  background: #fff4cc;
+  border-color: #e0b400;
+}
 .ok {
   color: var(--ok);
 }
@@ -321,6 +334,7 @@ table.stock input[type='checkbox'] {
 }
 .viewbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 6px 12px;
   align-items: center;
@@ -386,4 +400,11 @@ table.stock input[type='checkbox'] {
 }
 .viewwrap.proof li {
   margin: 4px 0;
+}
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  vertical-align: -1px;
 }
