@@ -287,4 +287,4 @@ export function download(data: BlobPart, name: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
-export const view = signal<'design' | 'suncatcher' | 'layers' | 'sheets' | 'proof'>('design');
+export const view = signal<'design' | 'suncatcher' | '3d' | 'layers' | 'sheets' | 'proof'>('design');

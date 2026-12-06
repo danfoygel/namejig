@@ -1,4 +1,5 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import type { AcrylicScene } from './scene3d';
 import { design, project, update, view } from '../state';
 import type { Design } from '../pipeline';
 import type { Project } from '../model';
@@ -261,6 +262,49 @@ export function SuncatcherView() {
   );
 }
 
+/** Drag to rotate, scroll to zoom, right-drag to pan. three.js is loaded on first use. */
+export function AcrylicView() {
+  const d = design.value!;
+  const p = project.value;
+  const host = useRef<HTMLDivElement>(null);
+  const [sc, setSc] = useState<AcrylicScene | null>(null);
+  const [failed, setFailed] = useState('');
+  const [spin, setSpin] = useState(false);
+  const [explode, setExplode] = useState(0);
+  useEffect(() => {
+    let s: AcrylicScene | null = null;
+    let dead = false;
+    import('./scene3d')
+      .then((m) => {
+        if (dead || !host.current) return;
+        s = m.createScene(host.current, { autoRotate: spin, explode });
+        setSc(s);
+      })
+      .catch((e) => setFailed(String(e?.message ?? e)));
+    return () => {
+      dead = true;
+      s?.dispose();
+    };
+  }, []);
+  useEffect(() => sc?.setDesign(d, p), [sc, d, p.materials, p.colors]);
+  useEffect(() => sc?.setOpts({ autoRotate: spin, explode }), [sc, spin, explode]);
+  return (
+    <div class="viewwrap acrylic">
+      <div class="viewbar">
+        <label>
+          <input type="checkbox" checked={spin} onChange={() => setSpin(!spin)} /> spin
+        </label>
+        <label>
+          explode <input type="range" min="0" max="1" step="0.01" value={explode} onInput={(e) => setExplode(+(e.target as HTMLInputElement).value)} />
+        </label>
+        <button onClick={() => sc?.resetView()}>reset view</button>
+        <span class="muted">{failed ? `3D failed to load: ${failed}` : sc ? 'drag to rotate · scroll to zoom · right-drag to pan' : 'loading 3D…'}</span>
+      </div>
+      <div class="scene3d" ref={host} />
+    </div>
+  );
+}
+
 export function LayersView() {
   const d = design.value!;
   const p = project.value;
@@ -412,6 +456,8 @@ export function Views() {
   switch (view.value) {
     case 'suncatcher':
       return <SuncatcherView />;
+    case '3d':
+      return <AcrylicView />;
     case 'layers':
       return <LayersView />;
     case 'sheets':
