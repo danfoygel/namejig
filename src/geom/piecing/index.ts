@@ -38,6 +38,7 @@ export interface ProofReport {
   ms: number;
   rejects: { geometry: number; chiral: number; border: number };
   merges: number;
+  /** which layout this is (p.piecing.layout; 0 = the first) */
   variant?: number;
   failInfo?: Record<string, unknown>;
   timing?: Record<string, number>;
@@ -274,67 +275,55 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
     T[k] = (T[k] ?? 0) + n - tm;
     tm = n;
   };
-  // Layout variants: if a joint cannot get a unique locking knob even after a few local merges,
-  // re-seed the partition (the user's seed picks the first variant, so results stay reproducible).
-  const VARIANTS = 6;
+  // One layout per run. p.piecing.layout picks which one (0 = the user's seed as is); the UI's
+  // "Try again" builds the next layout and keeps it only if it is better. If a joint cannot get a
+  // unique locking knob, a few rounds of local merges try to dissolve it.
   const MAX_MERGES = 3;
-  let best: { raw: Shape[]; name: number[]; adj: Adjacency; knobs: (Knob | null)[]; cuts: Pt[][]; proof: ProofReport; failed: number; bad: number[]; premerge: Shape[] } | null = null;
-  const vlog: { v: number; merges: number; ms: number; bad: number[]; lock: boolean; pieces: number }[] = [];
-  let rawCount0 = 0,
-    repairedCount = 0;
-  for (let v = 0; v < VARIANTS; v++) {
-    const tv = performance.now();
-    const label = ` · layout ${v + 1}`;
-    let { raw, name, unit } = rawPartition(sil, p, p.piecing.seed + v * 100003);
-    const split = p.piecing.splitWords;
-    const premerge = raw.slice();
-    lap('partition');
-    rawCount0 = raw.length;
-    const stuck = new Set<string>();
-    let adj = repair({ raw, name, unit, split }, sil, p, minJoint, stuck);
+  const v = Math.max(0, Math.round(p.piecing.layout ?? 0));
+  const tv = performance.now();
+  const label = v ? ` · layout ${v + 1}` : '';
+  let { raw, name, unit } = rawPartition(sil, p, p.piecing.seed + v * 100003);
+  const split = p.piecing.splitWords;
+  const premerge = raw.slice();
+  lap('partition');
+  const rawCount0 = raw.length;
+  const stuck = new Set<string>();
+  let adj = repair({ raw, name, unit, split }, sil, p, minJoint, stuck);
+  lap('repair');
+  const repairedCount = raw.length;
+  const base = new Rng((p.piecing.seed + v * 7) * 104729 + 3);
+  let merges = 0;
+  let r = placeAllProved(adj, raw, lim, p.proof.tau, base, 0, (st, f) => progress(st + label, f));
+  lap('knobs');
+  let bad = unresolved(r, adj, raw.length, softJoint);
+  while (bad.length && merges < MAX_MERGES) {
+    // a merge round that leaves as many failed joints only makes pieces larger: undo it and stop
+    const prev = { raw: [...raw], name: [...name], unit: [...unit], adj, r, bad };
+    if (!mergeBatch({ raw, name, unit, split }, adj, bad)) break;
+    merges++;
+    adj = repair({ raw, name, unit, split }, sil, p, minJoint, stuck);
     lap('repair');
-    repairedCount = raw.length;
-    const base = new Rng((p.piecing.seed + v * 7) * 104729 + 3);
-    let merges = 0;
-    let r = placeAllProved(adj, raw, lim, p.proof.tau, base, 0, (st, f) => progress(st + label, f));
+    r = placeAllProved(adj, raw, lim, p.proof.tau, base, merges, (st, f) => progress(st + label, f));
     lap('knobs');
-    let bad = unresolved(r, adj, raw.length, softJoint);
-    while (bad.length && merges < MAX_MERGES) {
-      // a merge round that leaves as many failed joints only makes pieces larger: undo it and stop
-      const prev = { raw: [...raw], name: [...name], unit: [...unit], adj, r, bad };
-      if (!mergeBatch({ raw, name, unit, split }, adj, bad)) break;
-      merges++;
-      adj = repair({ raw, name, unit, split }, sil, p, minJoint, stuck);
-      lap('repair');
-      r = placeAllProved(adj, raw, lim, p.proof.tau, base, merges, (st, f) => progress(st + label, f));
-      lap('knobs');
-      bad = unresolved(r, adj, raw.length, softJoint);
-      if (bad.length >= prev.bad.length) {
-        ({ raw, name, unit, adj, r, bad } = prev);
-        merges--;
-        break;
-      }
-    }
-    r.proof.merges = merges;
-    vlog.push({ v, merges, ms: Math.round(performance.now() - tv), bad: bad.map((j) => Math.round(j.length * 10) / 10), lock: bad.length ? lockRule(adj, r.knobs, raw.length, softJoint).ok : true, pieces: raw.length });
-    // fewest failed joints; on a tie, the finer layout
-    if (!best || bad.length < best.failed || (bad.length === best.failed && raw.length > best.raw.length))
-      best = { raw, name, adj, knobs: r.knobs, cuts: r.cuts, proof: r.proof, failed: bad.length, bad: bad.map((j) => j.id), premerge };
-    if (!bad.length) {
-      best.proof.variant = v;
+    bad = unresolved(r, adj, raw.length, softJoint);
+    if (bad.length >= prev.bad.length) {
+      ({ raw, name, unit, adj, r, bad } = prev);
+      merges--;
       break;
     }
   }
-  const { raw, name, adj, knobs, cuts, proof, bad, premerge } = best!;
+  const { knobs, cuts, proof } = r;
+  proof.merges = merges;
+  proof.variant = v;
+  const vlog = [{ v, merges, ms: Math.round(performance.now() - tv), bad: bad.map((j) => Math.round(j.length * 10) / 10), lock: bad.length ? lockRule(adj, knobs, raw.length, softJoint).ok : true, pieces: raw.length }];
+  const failedIds = bad.map((j) => j.id);
   // Joints that could not take a knob but are short enough to be plain contacts (and the lock rule
   // still holds without them) carry no knob; they cannot interlock, so they are not fits.
   proof.softContacts = adj.joints.filter((j) => !knobs[j.id] && j.length >= minJoint).length;
-  if (!best!.failed) {
+  if (!bad.length) {
     proof.ok = true;
     proof.failures = [];
-  }
-  if (best!.failed)
-    errors.push(`${best!.failed} joint(s) have no room for a unique locking knob. Try larger pieces, a bolder font, or a lower false-fit tolerance.`);
+  } else errors.push(`${bad.length} joint(s) have no room for a unique locking knob. Try again for another layout, or try larger pieces, a bolder font, or a lower false-fit tolerance.`);
   proof.timing = { ...(proof.timing ?? {}), ...T, rawCount0, repairedCount } as never;
   proof.variants = vlog;
 
@@ -346,7 +335,7 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   if (!lock.ok) errors.push(`Lock rule failed for ${lock.unlocked.length + lock.weak.length} piece(s).`);
   proof.ms = performance.now() - t0;
   progress('Done', 1);
-  return { raw, pieces, name, joints: adj.joints, knobs, cuts, adj, lock, proof, failedJoints: bad, premerge, errors, warnings };
+  return { raw, pieces, name, joints: adj.joints, knobs, cuts, adj, lock, proof, failedJoints: failedIds, premerge, errors, warnings };
 }
 
 /**

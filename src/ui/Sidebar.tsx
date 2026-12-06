@@ -1,4 +1,5 @@
-import { design, project, update } from '../state';
+import { design, project, status, trial, tryAgain, update } from '../state';
+import { layoutScore, pieceBasis } from '../layouts';
 import { Len, Num, Section, Select, Slider, fmtLen } from './controls';
 import { FontPicker } from './FontPicker';
 import { Thumb } from './svg';
@@ -10,6 +11,9 @@ const ALG_LABEL: Record<string, string> = { stroke: 'Stroke-following', letter: 
 export function Sidebar() {
   const p = project.value;
   const d = design.value;
+  const t = trial.value;
+  const score = d ? layoutScore(d.pieceResult) : null;
+  const locked = !!score && !score[0] && !score[1];
   const u = p.ui.units;
   const sizeDisp = (mm: number) => (u === 'in' ? `${(mm / IN).toFixed(2)}″` : `${mm.toFixed(0)} mm`);
   return (
@@ -180,6 +184,23 @@ export function Sidebar() {
           <Num label="Seed" value={p.piecing.seed} step={1} min={1} onChange={(v) => update((q) => void (q.piecing.seed = Math.round(v)))} />
           <button onClick={() => update((q) => void (q.piecing.seed = 1 + Math.floor(Math.random() * 99999)))}>🎲 Re-roll</button>
         </div>
+        <div class="row">
+          <button
+            disabled={!d || d.fast || locked || status.value.busy || t.busy}
+            onClick={tryAgain}
+            title={
+              d?.fast
+                ? 'Turn off fast preview to try other layouts'
+                : locked
+                  ? 'This layout already gives every joint a unique locking knob'
+                  : 'Build another layout of the pieces, and switch to it only if it has fewer joints without a knob'
+            }
+          >
+            {t.busy ? `Trying layout ${t.tried + 1}…` : '↻ Try again'}
+          </button>
+          <span class="muted small">Layout {p.piecing.layout + 1}</span>
+        </div>
+        {t.message && t.basis === pieceBasis(p) && <div class="muted small">{t.message}</div>}
         <label class="field check" title="Piece each word on its own, so no piece crosses from one word into another (names on separate lines are separate words). Touching pieces in different words still get different colours.">
           <input
             type="checkbox"
