@@ -408,3 +408,9 @@ table.stock input[type='checkbox'] {
   border-radius: 2px;
   vertical-align: -1px;
 }
+.mincolors {
+  margin: 6px 0;
+}
+.mincolors.short b {
+  color: var(--err);
+}
