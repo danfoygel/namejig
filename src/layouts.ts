@@ -5,10 +5,10 @@ import type { Design } from './pipeline';
 
 /**
  * How good a layout is, lower is better: joints left without a unique locking knob, then pieces
- * failing the lock rule. [0, 0] means the piecing is certified.
+ * that can move (the lock rule). [0, 0] means the piecing is certified.
  */
 export function layoutScore(r: Design['pieceResult']): [number, number] {
-  return [r.failedCuts.length, r.lock.unlocked.length + r.lock.weak.length];
+  return [r.failedCuts.length, r.lock.movable.length];
 }
 
 /** True if score a is strictly better than b. */

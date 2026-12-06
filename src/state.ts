@@ -207,7 +207,7 @@ const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 function describe([joints, locks]: [number, number]): string {
   if (!joints && !locks) return 'fully locked';
   const parts = [plural(joints, 'joint') + ' without a knob'];
-  if (locks) parts.push(plural(locks, 'piece') + ' failing the lock rule');
+  if (locks) parts.push(plural(locks, 'piece') + ' that can move');
   return parts.join(', ');
 }
 
