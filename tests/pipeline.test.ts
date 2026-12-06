@@ -28,11 +28,7 @@ describe('pipeline', () => {
 
   it('fast preview lays out several names with coloured pieces quickly', async () => {
     const p = defaultProject();
-    p.names = [
-      { text: 'Alexandria', pieceSize: 20 },
-      { text: 'Bo', pieceSize: 30 },
-      { text: 'Christopher', pieceSize: 18 },
-    ];
+    p.names = [{ text: 'Alexandria' }, { text: 'Bo' }, { text: 'Christopher' }];
     const t = performance.now();
     const d = await computeDesign(p, () => {}, { fast: true });
     const ms = performance.now() - t;
@@ -56,10 +52,7 @@ describe('pipeline', () => {
   for (const alg of ALGORITHMS)
     it(`certifies "Olivia" + "Max" with the ${alg} algorithm`, async () => {
       const p = defaultProject();
-      p.names = [
-        { text: 'Olivia', pieceSize: 23 },
-        { text: 'Max', pieceSize: 28 },
-      ];
+      p.names = [{ text: 'Olivia' }, { text: 'Max' }];
       p.piecing.algorithm = alg;
       const d = await computeDesign(p, () => {});
       expect(d.errors).toEqual([]);
@@ -78,7 +71,8 @@ describe('layouts', () => {
   it('builds one layout per run, and "Try again" can find a better one', async () => {
     const p = defaultProject();
     // found by search: this layout 1 leaves a joint without a unique knob, and layout 2 certifies
-    p.names = [{ text: 'Dan', pieceSize: 23 }];
+    p.names = [{ text: 'Dan' }];
+    p.piecing.pieceSize = 23;
     p.piecing.algorithm = 'grid';
     p.piecing.seed = 3;
     const first = await computeDesign(p, () => {});

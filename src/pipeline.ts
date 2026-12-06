@@ -164,7 +164,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   ]);
   // Thumbnails are drawn ~150 px wide; a fast preview partitions them at double the piece size
   // (a quarter of the cells), which shows each algorithm's style just as well at that size.
-  const thumbP = fast ? { ...p, names: p.names.map((n) => ({ ...n, pieceSize: n.pieceSize * 2 })) } : p;
+  const thumbP = fast ? { ...p, piecing: { ...p.piecing, pieceSize: p.piecing.pieceSize * 2 } } : p;
   const algorithmThumbs = ALGORITHMS.map((alg) => ({
     alg,
     pieces: cached(`thumb|${alg}|${pieceKey}`, () => rawPartition(sil, thumbP, p.piecing.seed, alg).raw),
@@ -179,7 +179,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     const mine = pr.pieces.filter((_, k) => pr.name[k] === i);
     if (!mine.length || !n.text.trim()) return [];
     const avg = Math.sqrt(mine.reduce((a, q) => a + shapeArea(q), 0) / mine.length);
-    return avg > 1.4 * n.pieceSize ? [`${n.text.trim()} ${len(avg)}`] : [];
+    return avg > 1.4 * p.piecing.pieceSize ? [`${n.text.trim()} ${len(avg)}`] : [];
   });
   if (coarse.length)
     warnings.push(

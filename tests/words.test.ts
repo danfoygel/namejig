@@ -7,10 +7,7 @@ import { intersect, shapesArea } from '../src/geom/clip';
 describe('word boundaries', () => {
   const project = (splitWords: boolean) => {
     const p = defaultProject();
-    p.names = [
-      { text: 'Ana Bo', pieceSize: 23 },
-      { text: 'Max', pieceSize: 25 },
-    ];
+    p.names = [{ text: 'Ana Bo' }, { text: 'Max' }];
     p.piecing.splitWords = splitWords;
     return p;
   };
