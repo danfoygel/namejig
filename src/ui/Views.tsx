@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AcrylicScene } from './scene3d';
-import { design, project, update, view } from '../state';
+import { design, hoverPiece, project, update, view } from '../state';
 import type { Design } from '../pipeline';
 import type { Project } from '../model';
 import type { Pt, Shape } from '../geom/types';
@@ -30,7 +30,8 @@ export function DesignView() {
   const [showFailed, setShowFailed] = useState(false);
   const [showLock, setShowLock] = useState(false);
   const [showPremerge, setShowPremerge] = useState(false);
-  const [hover, setHover] = useState(-1);
+  const hover = hoverPiece.value;
+  const setHover = (i: number) => (hoverPiece.value = i);
   const r = d.pieceResult;
   const lockPieces = r.lock.movable;
   const noKnob = r.failedCuts.length + r.plainCuts.length;

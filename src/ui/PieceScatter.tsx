@@ -1,0 +1,113 @@
+import { design, hoverPiece, project } from '../state';
+import { bboxOf } from './svg';
+import { fmtLen } from './controls';
+import { stockColor } from './Views';
+
+const IN = 25.4;
+// plot geometry (SVG user units ≈ px): a square plot so equal widths and heights read the same
+const VW = 330;
+const PL = 40; // left margin, room for y tick labels
+const PT = 8;
+const SZ = 230; // plot side
+const VH = PT + SZ + 34;
+
+/** A tick step in mm that lands on round numbers in the current units. */
+function tickStep(maxMm: number, inches: boolean): number {
+  const unit = inches ? IN : 1;
+  const span = maxMm / unit;
+  const raw = span / 5;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const steps = inches ? [0.25, 0.5, 1, 2, 5] : [1, 2, 5, 10];
+  const step = steps.map((s) => s * (inches ? 1 : mag)).find((s) => s >= raw) ?? raw;
+  return step * unit;
+}
+
+/** Width × height of every piece's bounding box, with the average marked. */
+export function PieceScatter() {
+  const d = design.value;
+  const p = project.value;
+  if (!d || !d.pieces.length) return null;
+  const hover = hoverPiece.value;
+  const dims = d.pieces.map((pc) => bboxOf([pc.shape]));
+  const n = dims.length;
+  const avgW = dims.reduce((a, b) => a + b.w, 0) / n;
+  const avgH = dims.reduce((a, b) => a + b.h, 0) / n;
+  const inches = p.ui.units === 'in';
+  const top = Math.max(...dims.map((b) => Math.max(b.w, b.h)), p.piecing.pieceSize) * 1.08;
+  const step = tickStep(top, inches);
+  const max = Math.ceil(top / step) * step;
+  const sx = (mm: number) => PL + (mm / max) * SZ;
+  const sy = (mm: number) => PT + SZ - (mm / max) * SZ;
+  const ticks: number[] = [];
+  for (let t = 0; t <= max + 1e-6; t += step) ticks.push(t);
+  const tickLabel = (mm: number) => (inches ? `${+(mm / IN).toFixed(2)}` : `${Math.round(mm)}`);
+  const unit = inches ? 'in' : 'mm';
+  const hb = hover >= 0 ? dims[hover] : null;
+  return (
+    <div class="scatter">
+      <svg viewBox={`0 0 ${VW} ${VH}`} width="100%" role="img" aria-label={`Width and height of ${n} pieces; average ${fmtLen(avgW)} × ${fmtLen(avgH)}`}>
+        {/* grid and axes */}
+        {ticks.map((t) => (
+          <g class="grid">
+            <line x1={sx(t)} y1={PT} x2={sx(t)} y2={PT + SZ} />
+            <line x1={PL} y1={sy(t)} x2={PL + SZ} y2={sy(t)} />
+            <text x={sx(t)} y={PT + SZ + 13} text-anchor="middle">
+              {tickLabel(t)}
+            </text>
+            <text x={PL - 5} y={sy(t)} text-anchor="end" dominant-baseline="middle">
+              {tickLabel(t)}
+            </text>
+          </g>
+        ))}
+        <line class="diag" x1={sx(0)} y1={sy(0)} x2={sx(max)} y2={sy(max)}>
+          <title>Square pieces lie on this line</title>
+        </line>
+        <rect class="frame" x={PL} y={PT} width={SZ} height={SZ} />
+        <text class="axis" x={PL + SZ / 2} y={VH - 4} text-anchor="middle">
+          width ({unit})
+        </text>
+        <text class="axis" transform={`translate(10 ${PT + SZ / 2}) rotate(-90)`} text-anchor="middle">
+          height ({unit})
+        </text>
+        {/* average crosshair */}
+        <g class="avg">
+          <line x1={sx(avgW)} y1={PT} x2={sx(avgW)} y2={PT + SZ} />
+          <line x1={PL} y1={sy(avgH)} x2={PL + SZ} y2={sy(avgH)} />
+        </g>
+        {/* pieces */}
+        {dims.map((b, i) => (
+          <circle
+            class={`dot ${hover === i ? 'hot' : ''}`}
+            cx={sx(b.w)}
+            cy={sy(b.h)}
+            r={hover === i ? 6 : 4}
+            fill={stockColor(p, d.pieces[i].color)}
+            onMouseEnter={() => (hoverPiece.value = i)}
+            onMouseLeave={() => (hoverPiece.value = -1)}
+          >
+            <title>
+              Piece {i + 1}: {fmtLen(b.w)} × {fmtLen(b.h)}
+            </title>
+          </circle>
+        ))}
+        <g class="avgmark" transform={`translate(${sx(avgW)} ${sy(avgH)})`}>
+          <rect x={-5} y={-5} width={10} height={10} transform="rotate(45)" />
+          <title>
+            Average: {fmtLen(avgW)} × {fmtLen(avgH)}
+          </title>
+        </g>
+      </svg>
+      <div class="muted small">
+        {hb ? (
+          <b>
+            Piece {hover + 1}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
+          </b>
+        ) : (
+          <>
+            {n} pieces · <span class="avgkey">◆</span> average {fmtLen(avgW)} × {fmtLen(avgH)}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

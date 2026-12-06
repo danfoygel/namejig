@@ -9,7 +9,7 @@ import { debugSvg } from './debug';
 const OUT = process.env.NAMEJIG_OUT;
 it.skipIf(!OUT)('debug render', async () => {
   const p = defaultProject();
-  if (process.env.NJ_NAMES) p.names = process.env.NJ_NAMES.split(',').map((t) => ({ text: t, pieceSize: 23 }));
+  if (process.env.NJ_NAMES) p.names = process.env.NJ_NAMES.split(',').map((t) => ({ text: t }));
   if (process.env.NJ_ALG) p.piecing.algorithm = process.env.NJ_ALG as never;
   const font = await getFont(p);
   const sil = silhouetteFor(font, p);

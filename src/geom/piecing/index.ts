@@ -80,7 +80,7 @@ export function rawPartition(sil: Silhouette, p: Project, seed: number, alg = p.
   const rng = new Rng(seed * 7919 + 17);
   sil.regions.forEach((reg, ri) => {
     const nameIdx = reg.name;
-    const size = p.names[nameIdx]?.pieceSize ?? 25;
+    const size = p.piecing.pieceSize;
     const glyphs = sil.glyphs.filter((g) => g.name === nameIdx && (reg.word < 0 || g.word === reg.word)).map((g) => g.shapes);
     const seeds = makeSeeds(alg, reg.shapes, glyphs, size, rng.fork(ri));
     const bb = shapesBBox(reg.shapes);
@@ -185,13 +185,13 @@ function mergeBatch(ps: Parts, adj: Adjacency, bad: Joint[]): number {
 
 function repair(ps: Parts, sil: Silhouette, p: Project, _minJoint: number, stuck: Set<string>): Adjacency {
   const { raw, name } = ps;
+  const size = p.piecing.pieceSize;
   for (let guard = 0; guard < 2000; guard++) {
     const adj = extractJoints(raw, sil.shapes, sil.voids);
     // 1. tiny pieces
     let worst = -1,
       wa = Infinity;
     raw.forEach((s, i) => {
-      const size = p.names[name[i]]?.pieceSize ?? 25;
       const a = shapeArea(s);
       if (a < 0.3 * size * size && adj.byPiece[i].length && a < wa && !stuck.has(`s${i}:${a.toFixed(3)}`)) {
         wa = a;
@@ -226,8 +226,8 @@ export function fastPieces(sil: Silhouette, p: Project): { pieces: Shape[]; name
   const into = cells.map((_, i) => i); // merged cell -> survivor
   const find = (i: number): number => (into[i] === i ? i : (into[i] = find(into[i])));
   const order = cells.map((s, i) => ({ i, a: shapeArea(s) })).sort((x, y) => x.a - y.a);
+  const size = p.piecing.pieceSize;
   for (const { i } of order) {
-    const size = p.names[cellName[i]]?.pieceSize ?? 25;
     if (!alive[i] || shapeArea(cells[i]) >= 0.3 * size * size) continue;
     const tot = new Map<number, number>();
     for (const jid of cellAdj.byPiece[i]) {

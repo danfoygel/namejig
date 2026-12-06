@@ -5,8 +5,6 @@ export type Arrangement = 'center' | 'left' | 'right' | 'stagger' | 'cascade';
 
 export interface NameEntry {
   text: string;
-  /** target piece size (mm, approx. square-root of piece area) */
-  pieceSize: number;
 }
 
 export interface Stock {
@@ -57,8 +55,9 @@ export interface Project {
    * splitWords: lay out pieces for each word on its own, so no piece crosses from one word into another.
    * lockMargin: how much wider a knob's head must be than its neck (mm), so it can't pull out.
    * layout: which partition of the names to build (0 = the seed as is); "Try again" steps it.
+   * pieceSize: target piece size for the whole design (mm, approx. square-root of piece area).
    */
-  piecing: { algorithm: Algorithm; seed: number; minNeck: number; minWall: number; lockMargin: number; splitWords: boolean; layout: number };
+  piecing: { algorithm: Algorithm; seed: number; pieceSize: number; minNeck: number; minWall: number; lockMargin: number; splitWords: boolean; layout: number };
   /** false-fit tolerance (mm) for whole cut curves between pieces */
   proof: { tau: number };
   fit: { kerf: number; pieceGap: number; pocketGap: number; slideGap: number };
@@ -78,7 +77,7 @@ const IN = 25.4;
 export function defaultProject(): Project {
   return {
     version: 1,
-    names: [{ text: 'Olivia', pieceSize: 0.9 * IN }],
+    names: [{ text: 'Olivia' }],
     font: { id: 'lilita-one', family: 'Lilita One', weight: 400, ext: true },
     tracking: -0.02,
     arrangement: 'center',
@@ -94,7 +93,7 @@ export function defaultProject(): Project {
       holes: { dia: 0.16 * IN, insetX: 0.3 * IN, insetY: 0.3 * IN },
       minWeb: 3,
     },
-    piecing: { algorithm: 'stroke', seed: 1, minNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, layout: 0 },
+    piecing: { algorithm: 'stroke', seed: 1, pieceSize: 0.9 * IN, minNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, layout: 0 },
     proof: { tau: 0.5 },
     fit: { kerf: 0.18, pieceGap: 0.1, pocketGap: 0.1, slideGap: 0.4 },
     colors: { seed: 1, overrides: {}, overrideKey: '' },
@@ -115,4 +114,23 @@ export function defaultProject(): Project {
     engrave: [{ text: '', size: 0.25 * IN, where: 'bottom' }],
     ui: { units: 'in' },
   };
+}
+
+/** Fill in fields added after a project was saved. */
+export function migrate(p: Partial<Project>): Project {
+  const d = defaultProject();
+  // Piece size used to be set per name; it is now one value for the whole design (the first name's).
+  const old = p.names as (NameEntry & { pieceSize?: number })[] | undefined;
+  if (old?.length) {
+    const legacy = old.find((n) => typeof n.pieceSize === 'number')?.pieceSize;
+    if (legacy !== undefined && p.piecing?.pieceSize === undefined) p = { ...p, piecing: { ...(p.piecing as Project['piecing']), pieceSize: legacy } };
+    p = { ...p, names: old.map(({ pieceSize: _drop, ...n }) => n) };
+  }
+  const merge = (a: any, b: any): any => {
+    if (Array.isArray(a) || typeof a !== 'object' || a === null) return b === undefined ? a : b;
+    const o: any = { ...a };
+    for (const k of Object.keys(b ?? {})) o[k] = k in a ? merge(a[k], b[k]) : b[k];
+    return o;
+  };
+  return merge(d, p);
 }

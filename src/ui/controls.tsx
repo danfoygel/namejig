@@ -60,7 +60,7 @@ function fmt(v: number): string {
   return String(Math.round(v * 10000) / 10000);
 }
 
-export function Slider(props: { label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void; display?: string; title?: string }) {
+export function Slider(props: { label: string; value: number; min: number; max: number; step: number; onChange: (v: number) => void; display?: string; format?: (v: number) => string; title?: string }) {
   const [v, setV] = useState(props.value);
   useEffect(() => setV(props.value), [props.value]);
   return (
@@ -75,7 +75,7 @@ export function Slider(props: { label: string; value: number; min: number; max: 
         onInput={(e) => setV(parseFloat((e.target as HTMLInputElement).value))}
         onChange={(e) => props.onChange(parseFloat((e.target as HTMLInputElement).value))}
       />
-      <em>{props.display ?? v}</em>
+      <em>{props.format ? props.format(v) : (props.display ?? v)}</em>
     </label>
   );
 }

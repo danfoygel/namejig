@@ -1,5 +1,7 @@
 import { signal, effect, batch } from '@preact/signals';
-import { defaultProject, type Project } from './model';
+import { defaultProject, migrate, type Project } from './model';
+
+export { migrate };
 import type { Design } from './pipeline';
 import { betterScore, layoutScore, pieceBasis } from './layouts';
 import type { WorkerIn, WorkerOut } from './worker/engine.worker';
@@ -14,18 +16,6 @@ function load(): Project {
     /* ignore */
   }
   return defaultProject();
-}
-
-/** Fill in fields added after a project was saved. */
-export function migrate(p: Partial<Project>): Project {
-  const d = defaultProject();
-  const merge = (a: any, b: any): any => {
-    if (Array.isArray(a) || typeof a !== 'object' || a === null) return b === undefined ? a : b;
-    const o: any = { ...a };
-    for (const k of Object.keys(b ?? {})) o[k] = k in a ? merge(a[k], b[k]) : b[k];
-    return o;
-  };
-  return merge(d, p);
 }
 
 export const project = signal<Project>(load());
@@ -48,6 +38,8 @@ effect(() => {
   }
 });
 export const design = signal<Design | null>(null);
+/** piece under the pointer, in the design view or the piece-size scatterplot (-1 = none) */
+export const hoverPiece = signal(-1);
 export const status = signal<{ busy: boolean; stage: string; frac: number; error: string; ms: number }>({
   busy: false,
   stage: '',

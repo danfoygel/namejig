@@ -3,6 +3,7 @@ import { layoutScore, pieceBasis } from '../layouts';
 import { Len, Num, Section, Select, Slider, fmtLen } from './controls';
 import { FontPicker } from './FontPicker';
 import { Thumb } from './svg';
+import { PieceScatter } from './PieceScatter';
 import type { Algorithm, Arrangement, SizingMode, Stock } from '../model';
 
 const IN = 25.4;
@@ -43,26 +44,12 @@ export function Sidebar() {
                 ✕
               </button>
             )}
-            <Slider
-              label="Piece size"
-              title="Target piece size for this name"
-              value={n.pieceSize}
-              min={10}
-              max={60}
-              step={0.5}
-              display={sizeDisp(n.pieceSize)}
-              onChange={(v) =>
-                update((q) => {
-                  q.names[i].pieceSize = v;
-                })
-              }
-            />
           </div>
         ))}
         <button
           onClick={() =>
             update((q) => {
-              q.names.push({ text: '', pieceSize: q.names[q.names.length - 1]?.pieceSize ?? 23 });
+              q.names.push({ text: '' });
             })
           }
         >
@@ -180,6 +167,21 @@ export function Sidebar() {
             ))}
           </div>
         )}
+        <Slider
+          label="Piece size"
+          title="Target piece size for the whole design (about the square root of a piece's area)"
+          value={p.piecing.pieceSize}
+          min={10}
+          max={60}
+          step={0.5}
+          format={sizeDisp}
+          onChange={(v) =>
+            update((q) => {
+              q.piecing.pieceSize = v;
+            })
+          }
+        />
+        {d && d.pieces.length > 0 && <PieceScatter />}
         <div class="row">
           <Num label="Seed" value={p.piecing.seed} step={1} min={1} onChange={(v) => update((q) => void (q.piecing.seed = Math.round(v)))} />
           <button onClick={() => update((q) => void (q.piecing.seed = 1 + Math.floor(Math.random() * 99999)))}>🎲 Re-roll</button>
