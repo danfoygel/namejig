@@ -88,7 +88,15 @@ export function DesignView() {
           <P shapes={part(d, id)} fill="#cfe0ea" fill-opacity="0.5" stroke="#9ab" stroke-width="0.25" stroke-dasharray="2 1.5" />
         ))}
         <P shapes={part(d, 'L1')} fill="none" stroke="#7a8" stroke-width="0.3" stroke-dasharray="1 1" />
-        <P shapes={part(d, 'L2')} fill="#e4edf2" stroke="#678" stroke-width="0.35" />
+        <defs>
+          <pattern id="emptyHatch" patternUnits="userSpaceOnUse" width="2.2" height="2.2" patternTransform="rotate(45)">
+            <rect width="2.2" height="2.2" fill={EMPTY_BG} />
+            <line x1="0" y1="0" x2="0" y2="2.2" stroke={EMPTY_LINE} stroke-width="0.5" />
+          </pattern>
+        </defs>
+        {/* L2's inner rings are empty: the pocket (gaps, counters, enclosed spaces) and the hanging holes */}
+        <P shapes={part(d, 'L2').flatMap((s) => s.holes.map((h) => ({ outer: h, holes: [] })))} fill="url(#emptyHatch)" />
+        <P shapes={part(d, 'L2')} fill={L2_FILL} stroke="#678" stroke-width="0.35" />
         {d.pieces.map((pc, i) => (
           <P
             shapes={[pc.shape]}
@@ -141,6 +149,10 @@ export function DesignView() {
 const FAILED = '#d0108a';
 const LOCK = '#f07800';
 const PREMERGE = '#1f5fd6';
+// design view: the L2 frame is solid; the empty spaces in it are hatched
+const L2_FILL = '#dde7ee';
+const EMPTY_BG = '#fbfcfd';
+const EMPTY_LINE = '#b9c6d0';
 
 function Toggle(props: { on: boolean; set: (v: boolean) => void; color: string; count: number; title: string; children: preact.ComponentChildren }) {
   const disabled = props.count === 0 && !props.on;
