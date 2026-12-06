@@ -97,16 +97,21 @@ function engraveShapes(font: LoadedFont, p: Project, W: number, H: number): Shap
 }
 
 export async function computeDesign(p: Project, progress: Progress = () => {}): Promise<Design> {
+  progress('Loading font', 0);
   const font = await getFont(p);
   const warnings: string[] = [];
   const errors: string[] = [];
   if (!p.names.some((n) => n.text.trim())) throw new Error('Enter at least one name.');
+  progress('Laying out names', 0);
   const sil = silhouetteFor(font, p);
   warnings.push(...sil.warnings);
 
   const multi = p.names.filter((n) => n.text.trim()).length > 1;
   const arrangementThumbs = multi
-    ? ARRANGEMENTS.map((kind) => ({ kind, shapes: silhouetteFor(font, p, kind).shapes }))
+    ? ARRANGEMENTS.map((kind, i) => {
+        progress(`Arrangement previews (${i + 1}/${ARRANGEMENTS.length})`, 0);
+        return { kind, shapes: silhouetteFor(font, p, kind).shapes };
+      })
     : [];
 
   const pieceKey = JSON.stringify([
