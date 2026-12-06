@@ -11,9 +11,11 @@ interface FontMeta {
   ext: number;
 }
 /** Ink coverage (ink area / ink bbox) at the heaviest weight; see scripts/measure-coverage.mjs. */
-const COV = coverage as Record<string, number>;
+const COV = coverage.coverage as Record<string, number>;
+/** Fonts that don't draw usable letters (barcodes, icons, placeholder blocks…): hidden. */
+const NON_TEXT = coverage.nonText as Record<string, string>;
 const cov = (id: string) => COV[id] ?? -1;
-const ALL = (fonts as FontMeta[]).slice().sort((a, b) => cov(b.id) - cov(a.id));
+const ALL = (fonts as FontMeta[]).filter((f) => !(f.id in NON_TEXT)).sort((a, b) => cov(b.id) - cov(a.id));
 const FAV_KEY = 'namejig.favFonts';
 const CATS = ['all', 'display', 'sans-serif', 'serif', 'handwriting', 'monospace'];
 

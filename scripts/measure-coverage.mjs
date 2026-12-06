@@ -1,6 +1,8 @@
-// Measure each font's ink coverage on a sample string and write src/data/coverage.json.
+// Measure each font's ink coverage on a sample string and write src/data/coverage.json:
+//   { coverage: { id: number }, nonText: { id: reason } }
 // coverage = ink area / area of the ink's bounding box, measured at the font's heaviest
 // weight (the one the font picker selects), natural spacing (no tracking, no welding).
+// nonText lists fonts that don't draw usable letters; the font picker hides them.
 // Run: node scripts/measure-coverage.mjs [sample text]
 // Downloaded TTFs are cached in $FONT_CACHE (default: node_modules/.cache/fonts).
 import { createServer } from 'vite';
@@ -16,6 +18,19 @@ mkdirSync(cacheDir, { recursive: true });
 const server = await createServer({ root, server: { middlewareMode: true }, appType: 'custom', logLevel: 'error' });
 const { fontUrl, fontFromBuffer, layoutText } = await server.ssrLoadModule('/src/geom/text.ts');
 const { shapesArea, shapesBBox } = await server.ssrLoadModule('/src/geom/clip.ts');
+// Fonts whose glyphs aren't letters (or whose letters are holes in solid blocks).
+// Found by checking glyph topology (every letter the same shape, rectangular outlines)
+// across the catalog and confirming by eye.
+const NON_TEXT = [
+  [/^flow-(block|rounded|circular)$/, 'placeholder bars'],
+  [/^redacted(-script)?$/, 'placeholder scribbles'],
+  [/^libre-barcode-/, 'barcode'],
+  [/^material-(icons|symbols)/, 'icons'],
+  [/^libertinus-keyboard$/, 'keyboard keycaps'],
+  [/^(linefont|wavefont)$/, 'graph / waveform glyphs'],
+  [/^(honk|zilla-slab-highlight|monofett)$/, 'letters cut out of solid blocks'],
+];
+
 const fonts = JSON.parse(readFileSync(join(root, 'src/data/fonts.json'), 'utf8'));
 
 async function fetchFont(id, weight) {
@@ -46,6 +61,7 @@ function measure(buf) {
 }
 
 const out = {};
+const nonText = {};
 const failed = [];
 let next = 0,
   done = 0;
@@ -53,10 +69,17 @@ async function worker() {
   while (next < fonts.length) {
     const f = fonts[next++];
     const w = Math.max(...f.weights);
+    const rule = NON_TEXT.find(([re]) => re.test(f.id));
+    if (rule || f.category === 'icons') {
+      nonText[f.id] = rule ? rule[1] : 'icons';
+      done++;
+      continue;
+    }
     try {
       out[f.id] = Math.round(measure(await fetchFont(f.id, w)) * 10000) / 10000;
     } catch (e) {
-      failed.push(`${f.id}@${w}: ${e.message}`);
+      if (e.message.startsWith('missing glyphs')) nonText[f.id] = e.message;
+      else failed.push(`${f.id}@${w}: ${e.message}`);
     }
     if (++done % 100 === 0) console.log(`${done}/${fonts.length}`);
   }
@@ -64,7 +87,8 @@ async function worker() {
 await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 await server.close();
 
-const sorted = Object.fromEntries(Object.entries(out).sort((a, b) => b[1] - a[1]));
-writeFileSync(join(root, 'src/data/coverage.json'), JSON.stringify(sorted, null, 0) + '\n');
-console.log(`measured ${Object.keys(out).length}/${fonts.length} fonts on "${SAMPLE}"`);
+const coverage = Object.fromEntries(Object.entries(out).sort((a, b) => b[1] - a[1]));
+const sortedNonText = Object.fromEntries(Object.entries(nonText).sort());
+writeFileSync(join(root, 'src/data/coverage.json'), JSON.stringify({ coverage, nonText: sortedNonText }) + '\n');
+console.log(`measured ${Object.keys(out).length}/${fonts.length} fonts on "${SAMPLE}"; ${Object.keys(nonText).length} non-text`);
 if (failed.length) console.log(`failed ${failed.length}:\n  ${failed.join('\n  ')}`);
