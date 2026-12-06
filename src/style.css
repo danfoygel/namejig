@@ -334,6 +334,7 @@ table.stock input[type='checkbox'] {
 }
 .viewbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   padding: 6px 12px;
   align-items: center;
@@ -399,4 +400,11 @@ table.stock input[type='checkbox'] {
 }
 .viewwrap.proof li {
   margin: 4px 0;
+}
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  vertical-align: -1px;
 }
