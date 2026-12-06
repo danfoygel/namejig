@@ -72,7 +72,7 @@ function layouts(font: LoadedFont, p: Project, fast: boolean): TextLayout[] {
 
 export function silhouetteFor(font: LoadedFont, p: Project, kind: Arrangement = p.arrangement, fast = false): Silhouette {
   const ls = layouts(font, p, fast);
-  const key = `sil|${fast}|${p.font.id}|${p.font.weight}|${p.tracking}|${p.names.map((n) => n.text).join('/')}|${kind}|${p.lineOverlap}|${p.slideNames}|${JSON.stringify(p.sizing)}|${JSON.stringify(p.margins)}|${JSON.stringify(p.frame.holes)}|${p.piecing.minNeck}`;
+  const key = `sil|${fast}|${p.font.id}|${p.font.weight}|${p.tracking}|${p.names.map((n) => n.text).join('/')}|${kind}|${p.lineOverlap}|${p.slideNames}|${JSON.stringify(p.sizing)}|${JSON.stringify(p.margins)}|${JSON.stringify(p.frame.holes)}|${p.piecing.minNeck}|${p.piecing.splitWords}`;
   return cached(key, () => {
     const placed = arrange(ls, kind, p.lineOverlap, p.piecing.minNeck * 0.8, p.slideNames, fast);
     const sil = sizeAndPlace(p, placed, ls[0]?.capHeight ?? 70, fast);

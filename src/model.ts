@@ -51,7 +51,8 @@ export interface Project {
     tongue: { count: number; width: number; length: number; slot: number; rootMargin: number; tipGap: number };
     holes: { dia: number; insetX: number; insetY: number };
   };
-  piecing: { algorithm: Algorithm; seed: number; minNeck: number; minWall: number };
+  /** splitWords: lay out pieces for each word on its own, so no piece crosses from one word into another */
+  piecing: { algorithm: Algorithm; seed: number; minNeck: number; minWall: number; splitWords: boolean };
   /** false-fit tolerance (mm) for whole cut curves between pieces */
   proof: { tau: number };
   fit: { kerf: number; pieceGap: number; pocketGap: number; slideGap: number };
@@ -86,7 +87,7 @@ export function defaultProject(): Project {
       tongue: { count: 2, width: 0.6 * IN, length: 0.9 * IN, slot: 1.2, rootMargin: 0.3 * IN, tipGap: 0.6 },
       holes: { dia: 0.16 * IN, insetX: 0.3 * IN, insetY: 0.3 * IN },
     },
-    piecing: { algorithm: 'stroke', seed: 1, minNeck: 3, minWall: 1.6 },
+    piecing: { algorithm: 'stroke', seed: 1, minNeck: 3, minWall: 1.6, splitWords: true },
     proof: { tau: 0.75 },
     fit: { kerf: 0.18, pieceGap: 0.1, pocketGap: 0.1, slideGap: 0.4 },
     colors: { seed: 1, overrides: {}, overrideKey: '' },

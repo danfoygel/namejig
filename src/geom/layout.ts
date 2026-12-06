@@ -29,10 +29,14 @@ export interface NamePlacement {
 export interface Silhouette {
   /** union of all names, with counters as holes */
   shapes: Shape[];
-  /** per-name exclusive regions (tile `shapes`) */
-  regions: { name: number; shapes: Shape[] }[];
-  /** glyphs in body coords, tagged with name */
-  glyphs: { name: number; char: string; shapes: Shape[] }[];
+  /**
+   * Exclusive regions that tile `shapes`, pieced independently: one per name, or one per word of
+   * each name when `piecing.splitWords` is on (`word` is the word's index within its name, or -1
+   * for a whole name).
+   */
+  regions: { name: number; word: number; shapes: Shape[] }[];
+  /** glyphs in body coords, tagged with name and word */
+  glyphs: { name: number; word: number; char: string; shapes: Shape[] }[];
   /** detached small components (dots), indices into shapes */
   dotIdx: number[];
   W: number;
@@ -91,7 +95,7 @@ export function arrange(
     return {
       index: i,
       shapes: translateShapes(layouts[i].shapes, dx, dy),
-      glyphs: layouts[i].glyphs.map((g) => ({ char: g.char, shapes: translateShapes(g.shapes, dx, dy) })),
+      glyphs: layouts[i].glyphs.map((g) => ({ char: g.char, word: g.word, shapes: translateShapes(g.shapes, dx, dy) })),
     };
   };
   placed.push(mk(0, 0));
@@ -218,16 +222,22 @@ export function sizeAndPlace(p: Project, placed: NamePlacement[], capHeightNomin
   const f = (q: Pt): Pt => ({ x: q.x * scale + ox, y: q.y * scale + oy });
 
   const shapes = transformShapes(all, f);
-  // Per-name exclusive regions: earlier names own overlaps.
+  // Exclusive regions, per name or per word: earlier ones own overlaps.
+  const units: { name: number; word: number; shapes: Shape[] }[] = [];
+  for (const n of placed) {
+    const words = [...new Set(n.glyphs.map((g) => g.word))].sort((a, b) => a - b);
+    if (!p.piecing.splitWords || words.length < 2) units.push({ name: n.index, word: -1, shapes: n.shapes });
+    else for (const w of words) units.push({ name: n.index, word: w, shapes: union(n.glyphs.filter((g) => g.word === w).flatMap((g) => g.shapes)) });
+  }
   const regions: Silhouette['regions'] = [];
   let taken: Shape[] = [];
-  for (const n of placed) {
-    const s = transformShapes(n.shapes, f);
+  for (const u of units) {
+    const s = transformShapes(u.shapes, f);
     const own = taken.length ? difference(s, taken) : s;
-    regions.push({ name: n.index, shapes: own.filter((x) => shapeArea(x) > 0.05) });
+    regions.push({ name: u.name, word: u.word, shapes: own.filter((x) => shapeArea(x) > 0.05) });
     taken = taken.length ? union(taken, s) : s;
   }
-  const glyphs = placed.flatMap((n) => n.glyphs.map((g) => ({ name: n.index, char: g.char, shapes: transformShapes(g.shapes, f) })));
+  const glyphs = placed.flatMap((n) => n.glyphs.map((g) => ({ name: n.index, word: g.word, char: g.char, shapes: transformShapes(g.shapes, f) })));
 
   // Components: largest is the body; small ones are dots. Big extra components = not welded.
   const areas = shapes.map(shapeArea);

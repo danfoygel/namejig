@@ -132,6 +132,8 @@ export function pathToRings(path: opentype.Path): Ring[] {
 export interface GlyphShape {
   char: string;
   shapes: Shape[];
+  /** index of the whitespace-separated word this glyph belongs to */
+  word: number;
 }
 
 export interface TextLayout {
@@ -152,7 +154,13 @@ export function layoutText(font: LoadedFont, text: string, size: number, trackin
   const missing: string[] = [];
   let x = 0;
   let prev: { g: opentype.Glyph; f: opentype.Font } | null = null;
+  let word = 0;
+  let inWord = false;
   for (const ch of [...text]) {
+    if (!ch.trim()) {
+      if (inWord) word++;
+      inWord = false;
+    } else inWord = true;
     let f = font.primary;
     let g = f.charToGlyph(ch);
     if (g.index === 0 && font.ext) {
@@ -199,7 +207,7 @@ export function layoutText(font: LoadedFont, text: string, size: number, trackin
           }
         }
       }
-      glyphs.push({ char: ch, shapes });
+      glyphs.push({ char: ch, shapes, word });
     }
     x += (g.advanceWidth ?? 0) * scale + tracking * size;
     prev = { g, f };
