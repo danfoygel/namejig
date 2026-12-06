@@ -68,19 +68,24 @@ function splitHoles(s: Shape): Shape[] {
   return [...intersect([s], [L]), ...intersect([s], [R])].flatMap(splitHoles);
 }
 
-export function rawPartition(sil: Silhouette, p: Project, seed: number, alg = p.piecing.algorithm): { raw: Shape[]; name: number[] } {
+/**
+ * Seeds -> Voronoi cells, each region (a name, or a word of one) pieced on its own. `unit` is the
+ * region index of each piece.
+ */
+export function rawPartition(sil: Silhouette, p: Project, seed: number, alg = p.piecing.algorithm): { raw: Shape[]; name: number[]; unit: number[] } {
   const raw: Shape[] = [];
   const name: number[] = [];
+  const unit: number[] = [];
   const rng = new Rng(seed * 7919 + 17);
   sil.regions.forEach((reg, ri) => {
     const nameIdx = reg.name;
     const size = p.names[nameIdx]?.pieceSize ?? 25;
-    const glyphs = sil.glyphs.filter((g) => g.name === nameIdx).map((g) => g.shapes);
+    const glyphs = sil.glyphs.filter((g) => g.name === nameIdx && (reg.word < 0 || g.word === reg.word)).map((g) => g.shapes);
     const seeds = makeSeeds(alg, reg.shapes, glyphs, size, rng.fork(ri));
     const bb = shapesBBox(reg.shapes);
     const box: [number, number, number, number] = [bb.minX - 10, bb.minY - 10, bb.maxX + 10, bb.maxY + 10];
     if (!seeds.length) {
-      for (const s of reg.shapes) for (const q of splitHoles(s)) (raw.push(q), name.push(nameIdx));
+      for (const s of reg.shapes) for (const q of splitHoles(s)) (raw.push(q), name.push(nameIdx), unit.push(ri));
       return;
     }
     const cells = voronoiCells(seeds, box);
@@ -91,21 +96,37 @@ export function rawPartition(sil: Silhouette, p: Project, seed: number, alg = p.
           if (shapeArea(q) < 0.01) continue;
           raw.push(q);
           name.push(nameIdx);
+          unit.push(ri);
         }
     }
   });
-  return { raw, name };
+  return { raw, name, unit };
 }
 
-function tryMerge(raw: Shape[], name: number[], a: number, b: number): boolean {
+/**
+ * Pieces being merged, with the name and region (`unit`) of each. With `split` on, pieces from
+ * different regions (words) are never merged, so every piece stays inside one word.
+ */
+interface Parts {
+  raw: Shape[];
+  name: number[];
+  unit: number[];
+  split: boolean;
+}
+
+const mayJoin = (ps: Parts, a: number, b: number) => !ps.split || ps.unit[a] === ps.unit[b];
+
+function tryMerge(ps: Parts, a: number, b: number): boolean {
+  const { raw, name, unit } = ps;
+  if (!mayJoin(ps, a, b)) return false;
   const u = cleanShapes(union([raw[a]], [raw[b]]));
   if (u.length !== 1 || u[0].holes.length) return false;
   const keep = shapeArea(raw[a]) >= shapeArea(raw[b]) ? a : b;
   const drop = keep === a ? b : a;
   raw[keep] = u[0];
-  name[keep] = name[keep];
   raw.splice(drop, 1);
   name.splice(drop, 1);
+  unit.splice(drop, 1);
   return true;
 }
 
@@ -113,12 +134,13 @@ function tryMerge(raw: Shape[], name: number[], a: number, b: number): boolean {
  * Dissolve as many failed joints as possible in one round: merge across each joint (or merge one of
  * its pieces into another neighbour), touching every piece at most once. Returns the merge count.
  */
-function mergeBatch(raw: Shape[], name: number[], adj: Adjacency, bad: Joint[]): number {
+function mergeBatch(ps: Parts, adj: Adjacency, bad: Joint[]): number {
+  const { raw, name, unit } = ps;
   const alive = raw.map(() => true);
   const touched = new Set<number>();
   let n = 0;
   const merge = (a: number, b: number): boolean => {
-    if (touched.has(a) || touched.has(b)) return false;
+    if (touched.has(a) || touched.has(b) || !mayJoin(ps, a, b)) return false;
     const u = cleanShapes(union([raw[a]], [raw[b]]));
     if (u.length !== 1 || u[0].holes.length) return false;
     const keep = shapeArea(raw[a]) >= shapeArea(raw[b]) ? a : b;
@@ -150,15 +172,18 @@ function mergeBatch(raw: Shape[], name: number[], adj: Adjacency, bad: Joint[]):
       if (alive[i]) {
         raw[w] = raw[i];
         name[w] = name[i];
+        unit[w] = unit[i];
         w++;
       }
     raw.length = w;
     name.length = w;
+    unit.length = w;
   }
   return n;
 }
 
-function repair(raw: Shape[], name: number[], sil: Silhouette, p: Project, _minJoint: number, stuck: Set<string>): Adjacency {
+function repair(ps: Parts, sil: Silhouette, p: Project, _minJoint: number, stuck: Set<string>): Adjacency {
+  const { raw, name } = ps;
   for (let guard = 0; guard < 2000; guard++) {
     const adj = extractJoints(raw, sil.shapes);
     // 1. tiny pieces
@@ -181,7 +206,7 @@ function repair(raw: Shape[], name: number[], sil: Silhouette, p: Project, _minJ
         tot.set(o, (tot.get(o) ?? 0) + j.length + bonus);
       }
       const order = [...tot.entries()].sort((x, y) => y[1] - x[1]).map((e) => e[0]);
-      if (!order.some((o) => tryMerge(raw, name, worst, o))) stuck.add(`s${worst}:${wa.toFixed(3)}`);
+      if (!order.some((o) => tryMerge(ps, worst, o))) stuck.add(`s${worst}:${wa.toFixed(3)}`);
       continue;
     }
     return adj;
@@ -215,11 +240,12 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   for (let v = 0; v < VARIANTS; v++) {
     const tv = performance.now();
     const label = ` · layout ${v + 1}`;
-    let { raw, name } = rawPartition(sil, p, p.piecing.seed + v * 100003);
+    let { raw, name, unit } = rawPartition(sil, p, p.piecing.seed + v * 100003);
+    const split = p.piecing.splitWords;
     lap('partition');
     rawCount0 = raw.length;
     const stuck = new Set<string>();
-    let adj = repair(raw, name, sil, p, minJoint, stuck);
+    let adj = repair({ raw, name, unit, split }, sil, p, minJoint, stuck);
     lap('repair');
     repairedCount = raw.length;
     const base = new Rng((p.piecing.seed + v * 7) * 104729 + 3);
@@ -229,16 +255,16 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
     let bad = unresolved(r, adj, raw.length, softJoint);
     while (bad.length && merges < MAX_MERGES) {
       // a merge round that leaves as many failed joints only makes pieces larger: undo it and stop
-      const prev = { raw: [...raw], name: [...name], adj, r, bad };
-      if (!mergeBatch(raw, name, adj, bad)) break;
+      const prev = { raw: [...raw], name: [...name], unit: [...unit], adj, r, bad };
+      if (!mergeBatch({ raw, name, unit, split }, adj, bad)) break;
       merges++;
-      adj = repair(raw, name, sil, p, minJoint, stuck);
+      adj = repair({ raw, name, unit, split }, sil, p, minJoint, stuck);
       lap('repair');
       r = placeAllProved(adj, raw, lim, p.proof.tau, base, merges, (st, f) => progress(st + label, f));
       lap('knobs');
       bad = unresolved(r, adj, raw.length, softJoint);
       if (bad.length >= prev.bad.length) {
-        ({ raw, name, adj, r, bad } = prev);
+        ({ raw, name, unit, adj, r, bad } = prev);
         merges--;
         break;
       }
