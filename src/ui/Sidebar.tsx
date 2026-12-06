@@ -186,17 +186,36 @@ export function Sidebar() {
         </div>
         <div class="row">
           <button
-            disabled={!d || locked || status.value.busy || t.busy}
+            disabled={!d || d.fast || locked || status.value.busy || t.busy}
             onClick={tryAgain}
-            title={locked ? 'This layout already gives every joint a unique locking knob' : 'Build another layout of the pieces, and switch to it only if it has fewer joints without a knob'}
+            title={
+              d?.fast
+                ? 'Turn off fast preview to try other layouts'
+                : locked
+                  ? 'This layout already gives every joint a unique locking knob'
+                  : 'Build another layout of the pieces, and switch to it only if it has fewer joints without a knob'
+            }
           >
             {t.busy ? `Trying layout ${t.tried + 1}…` : '↻ Try again'}
           </button>
           <span class="muted small">Layout {p.piecing.layout + 1}</span>
         </div>
         {t.message && t.basis === pieceBasis(p) && <div class="muted small">{t.message}</div>}
+        <label class="field check" title="Piece each word on its own, so no piece crosses from one word into another (names on separate lines are separate words). Touching pieces in different words still get different colours.">
+          <input
+            type="checkbox"
+            checked={p.piecing.splitWords}
+            onChange={() =>
+              update((q) => {
+                q.piecing.splitWords = !q.piecing.splitWords;
+              })
+            }
+          />
+          Keep pieces within words
+        </label>
         <Num label="Min neck" unit="mm" value={p.piecing.minNeck} step={0.1} min={1.5} onChange={(v) => update((q) => void (q.piecing.minNeck = v))} title="Narrowest allowed acrylic (knob necks, welds)" />
         <Num label="Min wall" unit="mm" value={p.piecing.minWall} step={0.1} min={1} onChange={(v) => update((q) => void (q.piecing.minWall = v))} title="Minimum acrylic between a knob and any other edge" />
+        <Num label="Lock margin" unit="mm" value={p.piecing.lockMargin} step={0.1} min={0.4} onChange={(v) => update((q) => void (q.piecing.lockMargin = v))} title="How much wider a knob's head must be than its neck, so it can't pull out of its socket" />
         <Num label="False-fit τ" unit="mm" value={p.proof.tau} step={0.05} min={0.2} onChange={(v) => update((q) => void (q.proof.tau = v))} title="Every cut between two pieces must differ from every other cut, and from its own mirror image, by more than this (Hausdorff, any rotation/flip)" />
       </Section>
 

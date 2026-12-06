@@ -6,7 +6,7 @@ import { Rng } from '../rng';
 import type { Silhouette } from '../layout';
 import { makeSeeds, voronoiCells } from './seeds';
 import { extractJoints, type Adjacency, type Joint } from './joints';
-import { buildCut, CutContext, drawCut, knobReject, type Knob, type KnobLimits } from './knobs';
+import { buildCut, CutContext, drawCut, knobReject, minKnobJoint, type Knob, type KnobLimits } from './knobs';
 import { invariantBound, makeSig, proveChiral, provePair, type Sig } from '../proof';
 
 export interface LockReport {
@@ -14,6 +14,8 @@ export interface LockReport {
   unlocked: number[];
   weak: number[];
   ground: number[];
+  /** knobless joints long enough to need a knob: each one breaks the rule for a piece beside it */
+  knobless: number[];
 }
 
 export interface ProofReport {
@@ -32,10 +34,7 @@ export interface ProofReport {
   failures: { kind: 'knob' | 'joint' | 'chiral'; i: number; j: number }[];
   /** knobless joints at least minJoint long (short enough to be accepted as plain contacts) */
   softContacts?: number;
-  /** joints left without a unique locking knob after merging (0 when the layout succeeded) */
-  failedJoints?: number;
-  /** their lengths, mm */
-  failedLengths?: number[];
+  variants?: { v: number; merges: number; ms: number; bad: number[]; lock: boolean; pieces: number }[];
   ms: number;
   rejects: { geometry: number; chiral: number; border: number };
   merges: number;
@@ -56,6 +55,10 @@ export interface PieceResult {
   adj: Adjacency;
   lock: LockReport;
   proof: ProofReport;
+  /** joints that got no unique locking knob (ids into `joints`) */
+  failedJoints: number[];
+  /** the chosen layout's partition before any pieces were merged */
+  premerge: Shape[];
   errors: string[];
   warnings: string[];
 }
@@ -72,19 +75,24 @@ function splitHoles(s: Shape): Shape[] {
   return [...intersect([s], [L]), ...intersect([s], [R])].flatMap(splitHoles);
 }
 
-export function rawPartition(sil: Silhouette, p: Project, seed: number, alg = p.piecing.algorithm): { raw: Shape[]; name: number[] } {
+/**
+ * Seeds -> Voronoi cells, each region (a name, or a word of one) pieced on its own. `unit` is the
+ * region index of each piece.
+ */
+export function rawPartition(sil: Silhouette, p: Project, seed: number, alg = p.piecing.algorithm): { raw: Shape[]; name: number[]; unit: number[] } {
   const raw: Shape[] = [];
   const name: number[] = [];
+  const unit: number[] = [];
   const rng = new Rng(seed * 7919 + 17);
   sil.regions.forEach((reg, ri) => {
     const nameIdx = reg.name;
     const size = p.names[nameIdx]?.pieceSize ?? 25;
-    const glyphs = sil.glyphs.filter((g) => g.name === nameIdx).map((g) => g.shapes);
+    const glyphs = sil.glyphs.filter((g) => g.name === nameIdx && (reg.word < 0 || g.word === reg.word)).map((g) => g.shapes);
     const seeds = makeSeeds(alg, reg.shapes, glyphs, size, rng.fork(ri));
     const bb = shapesBBox(reg.shapes);
     const box: [number, number, number, number] = [bb.minX - 10, bb.minY - 10, bb.maxX + 10, bb.maxY + 10];
     if (!seeds.length) {
-      for (const s of reg.shapes) for (const q of splitHoles(s)) (raw.push(q), name.push(nameIdx));
+      for (const s of reg.shapes) for (const q of splitHoles(s)) (raw.push(q), name.push(nameIdx), unit.push(ri));
       return;
     }
     const cells = voronoiCells(seeds, box);
@@ -95,21 +103,37 @@ export function rawPartition(sil: Silhouette, p: Project, seed: number, alg = p.
           if (shapeArea(q) < 0.01) continue;
           raw.push(q);
           name.push(nameIdx);
+          unit.push(ri);
         }
     }
   });
-  return { raw, name };
+  return { raw, name, unit };
 }
 
-function tryMerge(raw: Shape[], name: number[], a: number, b: number): boolean {
+/**
+ * Pieces being merged, with the name and region (`unit`) of each. With `split` on, pieces from
+ * different regions (words) are never merged, so every piece stays inside one word.
+ */
+interface Parts {
+  raw: Shape[];
+  name: number[];
+  unit: number[];
+  split: boolean;
+}
+
+const mayJoin = (ps: Parts, a: number, b: number) => !ps.split || ps.unit[a] === ps.unit[b];
+
+function tryMerge(ps: Parts, a: number, b: number): boolean {
+  const { raw, name, unit } = ps;
+  if (!mayJoin(ps, a, b)) return false;
   const u = cleanShapes(union([raw[a]], [raw[b]]));
   if (u.length !== 1 || u[0].holes.length) return false;
   const keep = shapeArea(raw[a]) >= shapeArea(raw[b]) ? a : b;
   const drop = keep === a ? b : a;
   raw[keep] = u[0];
-  name[keep] = name[keep];
   raw.splice(drop, 1);
   name.splice(drop, 1);
+  unit.splice(drop, 1);
   return true;
 }
 
@@ -117,12 +141,13 @@ function tryMerge(raw: Shape[], name: number[], a: number, b: number): boolean {
  * Dissolve as many failed joints as possible in one round: merge across each joint (or merge one of
  * its pieces into another neighbour), touching every piece at most once. Returns the merge count.
  */
-function mergeBatch(raw: Shape[], name: number[], adj: Adjacency, bad: Joint[]): number {
+function mergeBatch(ps: Parts, adj: Adjacency, bad: Joint[]): number {
+  const { raw, name, unit } = ps;
   const alive = raw.map(() => true);
   const touched = new Set<number>();
   let n = 0;
   const merge = (a: number, b: number): boolean => {
-    if (touched.has(a) || touched.has(b)) return false;
+    if (touched.has(a) || touched.has(b) || !mayJoin(ps, a, b)) return false;
     const u = cleanShapes(union([raw[a]], [raw[b]]));
     if (u.length !== 1 || u[0].holes.length) return false;
     const keep = shapeArea(raw[a]) >= shapeArea(raw[b]) ? a : b;
@@ -154,15 +179,18 @@ function mergeBatch(raw: Shape[], name: number[], adj: Adjacency, bad: Joint[]):
       if (alive[i]) {
         raw[w] = raw[i];
         name[w] = name[i];
+        unit[w] = unit[i];
         w++;
       }
     raw.length = w;
     name.length = w;
+    unit.length = w;
   }
   return n;
 }
 
-function repair(raw: Shape[], name: number[], sil: Silhouette, p: Project, _minJoint: number, stuck: Set<string>): Adjacency {
+function repair(ps: Parts, sil: Silhouette, p: Project, _minJoint: number, stuck: Set<string>): Adjacency {
+  const { raw, name } = ps;
   for (let guard = 0; guard < 2000; guard++) {
     const adj = extractJoints(raw, sil.shapes);
     // 1. tiny pieces
@@ -185,7 +213,7 @@ function repair(raw: Shape[], name: number[], sil: Silhouette, p: Project, _minJ
         tot.set(o, (tot.get(o) ?? 0) + j.length + bonus);
       }
       const order = [...tot.entries()].sort((x, y) => y[1] - x[1]).map((e) => e[0]);
-      if (!order.some((o) => tryMerge(raw, name, worst, o))) stuck.add(`s${worst}:${wa.toFixed(3)}`);
+      if (!order.some((o) => tryMerge(ps, worst, o))) stuck.add(`s${worst}:${wa.toFixed(3)}`);
       continue;
     }
     return adj;
@@ -193,11 +221,50 @@ function repair(raw: Shape[], name: number[], sil: Silhouette, p: Project, _minJ
   return extractJoints(raw, sil.shapes);
 }
 
+/**
+ * Preview pieces: the raw partition with tiny cells merged into a neighbour in one pass, then
+ * classic jigsaw cuts with knobs that fit the pieces. No uniqueness proof, no lock rule, no re-seeding.
+ */
+export function fastPieces(sil: Silhouette, p: Project): { pieces: Shape[]; name: number[]; joints: Joint[]; knobs: number; errors: string[] } {
+  const { raw: cells, name: cellName } = rawPartition(sil, p, p.piecing.seed);
+  const cellAdj = extractJoints(cells, sil.shapes);
+  const alive = cells.map(() => true);
+  const into = cells.map((_, i) => i); // merged cell -> survivor
+  const find = (i: number): number => (into[i] === i ? i : (into[i] = find(into[i])));
+  const order = cells.map((s, i) => ({ i, a: shapeArea(s) })).sort((x, y) => x.a - y.a);
+  for (const { i } of order) {
+    const size = p.names[cellName[i]]?.pieceSize ?? 25;
+    if (!alive[i] || shapeArea(cells[i]) >= 0.3 * size * size) continue;
+    const tot = new Map<number, number>();
+    for (const jid of cellAdj.byPiece[i]) {
+      const j = cellAdj.joints[jid];
+      const o = find(j.a === i ? j.b : j.a);
+      if (o !== i) tot.set(o, (tot.get(o) ?? 0) + j.length + (cellName[o] === cellName[i] ? 1e6 : 0));
+    }
+    for (const [o] of [...tot.entries()].sort((x, y) => y[1] - x[1])) {
+      const u = cleanShapes(union([cells[o]], [cells[i]]));
+      if (u.length !== 1 || u[0].holes.length) continue;
+      cells[o] = u[0];
+      alive[i] = false;
+      into[i] = o;
+      break;
+    }
+  }
+  const raw = cells.filter((_, i) => alive[i]);
+  const name = cellName.filter((_, i) => alive[i]);
+  const adj = extractJoints(raw, sil.shapes);
+  const lim: KnobLimits = { minNeck: p.piecing.minNeck, minWall: p.piecing.minWall, lockMargin: p.piecing.lockMargin };
+  const r = placeAllProved(adj, raw, lim, p.proof.tau, new Rng(p.piecing.seed * 104729 + 3), 0, () => {}, false);
+  const errors: string[] = [];
+  const pieces = assemblePieces(raw, adj, r.cuts, errors);
+  return { pieces, name, joints: adj.joints, knobs: r.proof.knobs, errors };
+}
+
 export function makePieces(sil: Silhouette, p: Project, progress: Progress = () => {}): PieceResult {
   const t0 = performance.now();
   const errors: string[] = [];
   const warnings: string[] = [];
-  const lim: KnobLimits = { minNeck: p.piecing.minNeck, minWall: p.piecing.minWall, lockMargin: 1.2 };
+  const lim: KnobLimits = { minNeck: p.piecing.minNeck, minWall: p.piecing.minWall, lockMargin: p.piecing.lockMargin };
   const minJoint = minJointLen(lim);
   const softJoint = minJoint * SOFT_JOINT_FACTOR;
   progress('Partitioning', 0.02);
@@ -213,33 +280,43 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   // unique locking knob, a few rounds of local merges try to dissolve it.
   const MAX_MERGES = 3;
   const v = Math.max(0, Math.round(p.piecing.layout ?? 0));
-  const tag = (st: string) => (v ? `${st} · layout ${v + 1}` : st);
-  const { raw, name } = rawPartition(sil, p, p.piecing.seed + v * 100003);
+  const tv = performance.now();
+  const label = v ? ` · layout ${v + 1}` : '';
+  let { raw, name, unit } = rawPartition(sil, p, p.piecing.seed + v * 100003);
+  const split = p.piecing.splitWords;
+  const premerge = raw.slice();
   lap('partition');
   const rawCount0 = raw.length;
   const stuck = new Set<string>();
-  let adj = repair(raw, name, sil, p, minJoint, stuck);
+  let adj = repair({ raw, name, unit, split }, sil, p, minJoint, stuck);
   lap('repair');
   const repairedCount = raw.length;
   const base = new Rng((p.piecing.seed + v * 7) * 104729 + 3);
   let merges = 0;
-  let r = placeAllProved(adj, raw, lim, p.proof.tau, base, 0, (st, f) => progress(tag(st), f));
+  let r = placeAllProved(adj, raw, lim, p.proof.tau, base, 0, (st, f) => progress(st + label, f));
   lap('knobs');
   let bad = unresolved(r, adj, raw.length, softJoint);
   while (bad.length && merges < MAX_MERGES) {
-    if (!mergeBatch(raw, name, adj, bad)) break;
+    // a merge round that leaves as many failed joints only makes pieces larger: undo it and stop
+    const prev = { raw: [...raw], name: [...name], unit: [...unit], adj, r, bad };
+    if (!mergeBatch({ raw, name, unit, split }, adj, bad)) break;
     merges++;
-    adj = repair(raw, name, sil, p, minJoint, stuck);
+    adj = repair({ raw, name, unit, split }, sil, p, minJoint, stuck);
     lap('repair');
-    r = placeAllProved(adj, raw, lim, p.proof.tau, base, merges, (st, f) => progress(tag(st), f));
+    r = placeAllProved(adj, raw, lim, p.proof.tau, base, merges, (st, f) => progress(st + label, f));
     lap('knobs');
     bad = unresolved(r, adj, raw.length, softJoint);
+    if (bad.length >= prev.bad.length) {
+      ({ raw, name, unit, adj, r, bad } = prev);
+      merges--;
+      break;
+    }
   }
   const { knobs, cuts, proof } = r;
   proof.merges = merges;
   proof.variant = v;
-  proof.failedJoints = bad.length;
-  proof.failedLengths = bad.map((j) => Math.round(j.length * 10) / 10);
+  const vlog = [{ v, merges, ms: Math.round(performance.now() - tv), bad: bad.map((j) => Math.round(j.length * 10) / 10), lock: bad.length ? lockRule(adj, knobs, raw.length, softJoint).ok : true, pieces: raw.length }];
+  const failedIds = bad.map((j) => j.id);
   // Joints that could not take a knob but are short enough to be plain contacts (and the lock rule
   // still holds without them) carry no knob; they cannot interlock, so they are not fits.
   proof.softContacts = adj.joints.filter((j) => !knobs[j.id] && j.length >= minJoint).length;
@@ -248,12 +325,25 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
     proof.failures = [];
   } else errors.push(`${bad.length} joint(s) have no room for a unique locking knob. Try again for another layout, or try larger pieces, a bolder font, or a lower false-fit tolerance.`);
   proof.timing = { ...(proof.timing ?? {}), ...T, rawCount0, repairedCount } as never;
+  proof.variants = vlog;
 
   // ---- final pieces ----
   progress('Building pieces', 0.95);
-  // Each piece's ring, rebuilt from its runs with every joint replaced by its cut curve. Neighbours
-  // share the exact same points along each cut, so the pieces tile the silhouette with no gaps.
-  const pieces: Shape[] = raw.map((r, i) => {
+  const pieces = assemblePieces(raw, adj, cuts, errors);
+
+  const lock = lockRule(adj, knobs, raw.length, softJoint);
+  if (!lock.ok) errors.push(`Lock rule failed for ${lock.unlocked.length + lock.weak.length} piece(s).`);
+  proof.ms = performance.now() - t0;
+  progress('Done', 1);
+  return { raw, pieces, name, joints: adj.joints, knobs, cuts, adj, lock, proof, failedJoints: failedIds, premerge, errors, warnings };
+}
+
+/**
+ * Each piece's ring, rebuilt from its runs with every joint replaced by its cut curve. Neighbours
+ * share the exact same points along each cut, so the pieces tile the silhouette with no gaps.
+ */
+function assemblePieces(raw: Shape[], adj: Adjacency, cuts: Pt[][], errors: string[]): Shape[] {
+  return raw.map((r, i) => {
     const runs = adj.runs[i];
     if (!runs) return r;
     const ring: Pt[] = [];
@@ -266,22 +356,6 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
     if (s.length !== 1 || s[0].holes.length) errors.push(`Piece ${i + 1} came out in ${s.length} parts.`);
     return s.sort((x, y) => shapeArea(y) - shapeArea(x))[0] ?? r;
   });
-
-  // Merges grow pieces; say so when the result is far coarser than the size the user asked for.
-  const target = sil.regions.reduce((n, r) => {
-    const size = p.names[r.name]?.pieceSize ?? 25;
-    return n + r.shapes.reduce((a, q) => a + shapeArea(q), 0) / (size * size);
-  }, 0);
-  if (pieces.length < 0.5 * target)
-    warnings.push(
-      `Only ${pieces.length} pieces (the piece size asks for about ${Math.round(target)}): the strokes are too thin for unique locking knobs at this size, so pieces were merged. Make the puzzle larger, use a bolder font, or lower min neck / min wall.`,
-    );
-
-  const lock = lockRule(adj, knobs, raw.length, softJoint);
-  if (!lock.ok) errors.push(`Lock rule failed for ${lock.unlocked.length + lock.weak.length} piece(s).`);
-  proof.ms = performance.now() - t0;
-  progress('Done', 1);
-  return { raw, pieces, name, joints: adj.joints, knobs, cuts, adj, lock, proof, errors, warnings };
 }
 
 /**
@@ -290,16 +364,25 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
  */
 export const SOFT_JOINT_FACTOR = 1.5;
 
-/** Failed joints that still need fixing: any long one, or all of them if the lock rule fails without them. */
+/**
+ * Failed joints that still need fixing: every long one, and the short ones (soft contacts) that
+ * border a piece the lock rule fails for. A short failed joint between locked pieces is fine as a
+ * plain contact; merging across it would only make pieces needlessly large.
+ */
 function unresolved(r: { knobs: (Knob | null)[]; failed: Joint[] }, adj: Adjacency, n: number, softJoint: number): Joint[] {
   if (!r.failed.length) return [];
-  if (r.failed.some((j) => j.length >= softJoint)) return r.failed;
-  return lockRule(adj, r.knobs, n, softJoint).ok ? [] : r.failed;
+  const lock = lockRule(adj, r.knobs, n, softJoint);
+  if (lock.ok) return r.failed.filter((j) => j.length >= softJoint);
+  const loose = new Set([...lock.unlocked, ...lock.weak]);
+  return r.failed.filter((j) => j.length >= softJoint || loose.has(j.a) || loose.has(j.b));
 }
 
-/** Joints shorter than this are incidental straight contacts: no knob, no locking role. */
+/**
+ * Joints shorter than this are incidental straight contacts: no knob, no locking role. Measured
+ * from the real tab shape, so it follows min neck, min wall and lock margin together.
+ */
 export function minJointLen(lim: KnobLimits): number {
-  return Math.max(8, 2 * (lim.minNeck / 2 + 1.6) + 2 * lim.minWall);
+  return minKnobJoint(lim);
 }
 
 function emptyProof(tau: number): ProofReport {
@@ -329,6 +412,7 @@ interface Accepted {
  * Curve every joint. Joints of at least minJoint get a knob, and their whole cut is proved distinct
  * from every other knobbed cut (any rotation, translation or flip) and from its own mirror image.
  * Remaining joints get a gently bowed edge with no tab (they are not fits, so they need no proof).
+ * With `prove` false (fast preview) the first knob that fits the pieces is kept, unproved.
  */
 function placeAllProved(
   adj: Adjacency,
@@ -338,6 +422,7 @@ function placeAllProved(
   base: Rng,
   attempt: number,
   progress: Progress,
+  prove = true,
 ): { knobs: (Knob | null)[]; cuts: Pt[][]; failed: Joint[]; proof: ProofReport } {
   const rep = emptyProof(tau);
   const stats = { evals: 0 };
@@ -394,13 +479,15 @@ function placeAllProved(
         rep.rejects.geometry++;
         continue;
       }
-      t0 = performance.now();
-      const sig = makeSig(cut.curve, false);
-      prof.sig += performance.now() - t0;
-      if (!certify(sig)) continue;
+      if (prove) {
+        t0 = performance.now();
+        const sig = makeSig(cut.curve, false);
+        prof.sig += performance.now() - t0;
+        if (!certify(sig)) continue;
+        accepted.push({ joint: j.id, sig });
+      }
       knobs[j.id] = cut.knob;
       ctx.cur[j.id] = cut.curve;
-      accepted.push({ joint: j.id, sig });
     }
     if (!knobs[j.id]) {
       failed.push(j);
@@ -423,7 +510,7 @@ function placeAllProved(
       }
     }
   }
-  rep.knobs = accepted.length;
+  rep.knobs = knobs.filter(Boolean).length;
   rep.timing = prof;
   rep.evals = stats.evals;
   rep.failures = failed.map((j) => ({ kind: 'knob' as const, i: j.id, j: j.id }));
@@ -458,10 +545,12 @@ export function lockRule(adj: Adjacency, knobs: (Knob | null)[], n: number, minJ
   const weak: number[] = [];
   for (let i = 0; i < n; i++) if (adj.counter[i] > 0.5 && adj.byPiece[i].length > 0 && nb[i].length < 1) weak.push(i);
   // joints without a knob are always a violation
+  const knobless: number[] = [];
   for (const j of adj.joints)
     if (!knobs[j.id] && j.length >= minJoint) {
+      knobless.push(j.id);
       if (!unlocked.includes(j.a)) weak.push(j.a);
     }
-  return { ok: !unlocked.length && !weak.length, unlocked, weak: [...new Set(weak)], ground };
+  return { ok: !unlocked.length && !weak.length, unlocked, weak: [...new Set(weak)], ground, knobless };
 }
 

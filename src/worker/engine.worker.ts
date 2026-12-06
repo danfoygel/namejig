@@ -5,8 +5,8 @@ import { layoutScore } from '../layouts';
 import type { Project } from '../model';
 
 export type WorkerIn =
-  | { type: 'compute'; id: number; project: Project }
-  /** Build a design without showing it, and report how good its layout is. */
+  | { type: 'compute'; id: number; project: Project; fast?: boolean }
+  /** Build a full design without showing it, and report how good its layout is. */
   | { type: 'trial'; id: number; project: Project }
   | { type: 'export'; id: number; project: Project; coupon?: boolean };
 
@@ -32,19 +32,25 @@ self.onmessage = (ev: MessageEvent<WorkerIn>) => {
 async function run(msg: WorkerIn) {
   if (msg.type === 'compute' && msg.id !== latest) return;
   try {
-    const key = JSON.stringify(msg.project);
+    // Exports always use the full, certified design.
+    const fast = msg.type === 'compute' && !!msg.fast;
+    const key = `${fast}|${JSON.stringify(msg.project)}`;
     const t0 = performance.now();
     let design: Design;
     if (lastDesign && lastDesign.key === key) design = lastDesign.design;
     else {
-      let lastPost = 0;
+      let lastPost = 0,
+        lastStage = '';
       design = await computeDesign(msg.project, (stage, frac) => {
         const now = performance.now();
-        if (now - lastPost > 100 || frac >= 1) {
+        // throttle counters, but never drop the first report of a new stage
+        const kind = stage.replace(/\(.*?\)/g, '');
+        if (now - lastPost > 100 || frac >= 1 || kind !== lastStage) {
           lastPost = now;
+          lastStage = kind;
           post({ type: 'progress', id: msg.id, stage, frac });
         }
-      });
+      }, { fast });
       lastDesign = { key, design };
     }
     if (msg.type === 'compute') {

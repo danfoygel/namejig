@@ -26,6 +26,33 @@ describe('pipeline', () => {
     expect(d.pieceResult.lock.ok).toBe(true);
   });
 
+  it('fast preview lays out several names with coloured pieces quickly', async () => {
+    const p = defaultProject();
+    p.names = [
+      { text: 'Alexandria', pieceSize: 20 },
+      { text: 'Bo', pieceSize: 30 },
+      { text: 'Christopher', pieceSize: 18 },
+    ];
+    const t = performance.now();
+    const d = await computeDesign(p, () => {}, { fast: true });
+    const ms = performance.now() - t;
+    // ~0.5 s on a laptop, ~1.1 s on a CI runner; the full layout path takes several seconds here.
+    expect(ms).toBeLessThan(3000);
+    expect(d.fast).toBe(true);
+    expect(d.pieces.length).toBeGreaterThan(15);
+    expect(d.colorConflicts).toEqual([]);
+    expect(new Set(d.pieces.map((pc) => pc.color)).size).toBeGreaterThan(2);
+    expect(d.nests).toEqual([]);
+    // jigsaw knobs, just not proved unique
+    expect(d.pieceResult.proof.knobs).toBeGreaterThan(0);
+    expect(d.errors).toEqual([]);
+  });
+
+  it('fast preview puts knobs on most joints of a bold name', async () => {
+    const d = await computeDesign(defaultProject(), () => {}, { fast: true });
+    expect(d.pieceResult.proof.knobs).toBeGreaterThan(0.6 * d.pieceResult.jointCount);
+  });
+
   for (const alg of ALGORITHMS)
     it(`certifies "Olivia" + "Max" with the ${alg} algorithm`, async () => {
       const p = defaultProject();
@@ -50,8 +77,9 @@ describe('pipeline', () => {
 describe('layouts', () => {
   it('builds one layout per run, and "Try again" can find a better one', async () => {
     const p = defaultProject();
-    p.names = [{ text: 'Olivia', pieceSize: 23 }];
-    p.piecing.algorithm = 'letter';
+    // found by search: this layout 1 leaves a joint without a unique knob, and layout 2 certifies
+    p.names = [{ text: 'Dan', pieceSize: 23 }];
+    p.piecing.algorithm = 'grid';
     p.piecing.seed = 3;
     const first = await computeDesign(p, () => {});
     expect(first.pieceResult.proof.variant).toBe(0);

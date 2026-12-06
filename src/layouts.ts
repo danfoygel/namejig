@@ -8,7 +8,7 @@ import type { Design } from './pipeline';
  * failing the lock rule. [0, 0] means the piecing is certified.
  */
 export function layoutScore(r: Design['pieceResult']): [number, number] {
-  return [r.proof.failedJoints ?? r.proof.failures.length, r.lock.unlocked.length + r.lock.weak.length];
+  return [r.failedCuts.length, r.lock.unlocked.length + r.lock.weak.length];
 }
 
 /** True if score a is strictly better than b. */

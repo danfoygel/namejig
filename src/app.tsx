@@ -1,4 +1,4 @@
-import { design, download, project, requestZip, status, trial, update, view } from './state';
+import { design, download, fastPreview, project, requestZip, status, trial, update, view } from './state';
 import { Sidebar } from './ui/Sidebar';
 import { Views } from './ui/Views';
 import { defaultProject } from './model';
@@ -66,12 +66,17 @@ export function App() {
             </span>
           ) : s.error ? (
             <span class="err">{s.error}</span>
+          ) : d?.fast ? (
+            <span class="muted">fast preview · {Math.round(s.ms)} ms</span>
           ) : d ? (
             <span class={certified ? 'ok' : 'warn'} onClick={() => (view.value = 'proof')} style={{ cursor: 'pointer' }}>
               {certified ? '✔ certified' : '⚠ check Proof'} · {Math.round(s.ms)} ms
             </span>
           ) : null}
         </div>
+        <label class={`fasttoggle ${fastPreview.value ? 'on' : ''}`} title="Jigsaw pieces in about a second, for trying fonts and layouts. Knobs are not checked for uniqueness and the lock rule is skipped; turn off to build the certified puzzle.">
+          <input type="checkbox" checked={fastPreview.value} onChange={() => (fastPreview.value = !fastPreview.value)} /> ⚡ Fast preview
+        </label>
         <button
           title="Toggle units"
           onClick={() =>
@@ -93,7 +98,12 @@ export function App() {
         <button onClick={() => exportZip(true)} title="Small test pieces to dial in kerf and clearances">
           Test coupon
         </button>
-        <button class="primary" disabled={!d || s.busy} onClick={() => exportZip(false)}>
+        <button
+          class="primary"
+          disabled={!d || s.busy || d.fast}
+          title={d?.fast ? 'Turn off fast preview to build the certified puzzle first' : undefined}
+          onClick={() => exportZip(false)}
+        >
           Export SVGs (.zip)
         </button>
       </header>

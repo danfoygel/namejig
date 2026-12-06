@@ -2,7 +2,8 @@
 import opentype from 'opentype.js';
 import type { Pt, Ring, Shape } from './types';
 import { union, unionRings } from './clip';
-import { connected } from './connect';
+import { connector } from './connect';
+import { profileGap } from './profile';
 
 export interface FontRef {
   id: string;
@@ -131,6 +132,8 @@ export function pathToRings(path: opentype.Path): Ring[] {
 export interface GlyphShape {
   char: string;
   shapes: Shape[];
+  /** index of the whitespace-separated word this glyph belongs to */
+  word: number;
 }
 
 export interface TextLayout {
@@ -144,13 +147,20 @@ export interface TextLayout {
 /**
  * Lay out `text` with the baseline at y=0, starting at x=0, with em size `size` mm.
  * `tracking` is extra spacing in em units (negative pulls letters together to weld them).
+ * `fast` estimates the auto-weld from outline profiles instead of proving a `weldNeck`-wide joint.
  */
-export function layoutText(font: LoadedFont, text: string, size: number, tracking: number, weldNeck = 0): TextLayout {
+export function layoutText(font: LoadedFont, text: string, size: number, tracking: number, weldNeck = 0, fast = false): TextLayout {
   const glyphs: GlyphShape[] = [];
   const missing: string[] = [];
   let x = 0;
   let prev: { g: opentype.Glyph; f: opentype.Font } | null = null;
+  let word = 0;
+  let inWord = false;
   for (const ch of [...text]) {
+    if (!ch.trim()) {
+      if (inWord) word++;
+      inWord = false;
+    } else inWord = true;
     let f = font.primary;
     let g = f.charToGlyph(ch);
     if (g.index === 0 && font.ext) {
@@ -167,18 +177,28 @@ export function layoutText(font: LoadedFont, text: string, size: number, trackin
     const rings = pathToRings(path);
     if (rings.length) {
       let shapes = unionRings(rings);
-      if (weldNeck > 0 && glyphs.length) {
+      if (weldNeck > 0 && glyphs.length && fast) {
+        const gap = profileGap(glyphs.flatMap((q) => q.shapes), shapes, weldNeck, 'x');
+        const adv = (g.advanceWidth ?? size * 0.5) * scale;
+        // Letters that merely touch (gap ≈ 0) are not welded: pull them in like the full weld does.
+        if (gap > -0.25 * weldNeck && gap < 0.8 * adv) {
+          const dx = -gap - weldNeck * 0.5;
+          shapes = shapes.map((s) => ({ outer: s.outer.map((q) => ({ x: q.x + dx, y: q.y })), holes: s.holes.map((h) => h.map((q) => ({ x: q.x + dx, y: q.y }))) }));
+          x += dx;
+        }
+      } else if (weldNeck > 0 && glyphs.length) {
         // Auto-weld: pull this glyph left until its body joins the previous letters.
         const acc = union(glyphs.flatMap((q) => q.shapes));
-        if (!connected(acc, shapes, weldNeck)) {
+        const joins = connector(acc, shapes, weldNeck);
+        if (!joins(0, 0)) {
           const adv = (g.advanceWidth ?? size * 0.5) * scale;
           let lo = -0.8 * adv,
             hi = 0; // connected at lo, not at hi
           const at = (dx: number) => shapes.map((s) => ({ outer: s.outer.map((q) => ({ x: q.x + dx, y: q.y })), holes: s.holes.map((h) => h.map((q) => ({ x: q.x + dx, y: q.y }))) }));
-          if (connected(acc, at(lo), weldNeck)) {
+          if (joins(lo, 0)) {
             for (let k = 0; k < 16; k++) {
               const mid = (lo + hi) / 2;
-              if (connected(acc, at(mid), weldNeck)) lo = mid;
+              if (joins(mid, 0)) lo = mid;
               else hi = mid;
             }
             const dx = lo - weldNeck * 0.5;
@@ -187,7 +207,7 @@ export function layoutText(font: LoadedFont, text: string, size: number, trackin
           }
         }
       }
-      glyphs.push({ char: ch, shapes });
+      glyphs.push({ char: ch, shapes, word });
     }
     x += (g.advanceWidth ?? 0) * scale + tracking * size;
     prev = { g, f };

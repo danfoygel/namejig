@@ -15,7 +15,8 @@ import {
   union,
 } from './clip';
 import type { GlyphShape, TextLayout } from './text';
-import { connected } from './connect';
+import { connector } from './connect';
+import { bodies, COL, profile, profileGap } from './profile';
 
 const NOMINAL_EM = 100; // mm em size used before scaling
 
@@ -28,10 +29,14 @@ export interface NamePlacement {
 export interface Silhouette {
   /** union of all names, with counters as holes */
   shapes: Shape[];
-  /** per-name exclusive regions (tile `shapes`) */
-  regions: { name: number; shapes: Shape[] }[];
-  /** glyphs in body coords, tagged with name */
-  glyphs: { name: number; char: string; shapes: Shape[] }[];
+  /**
+   * Exclusive regions that tile `shapes`, pieced independently: one per name, or one per word of
+   * each name when `piecing.splitWords` is on (`word` is the word's index within its name, or -1
+   * for a whole name).
+   */
+  regions: { name: number; word: number; shapes: Shape[] }[];
+  /** glyphs in body coords, tagged with name and word */
+  glyphs: { name: number; word: number; char: string; shapes: Shape[] }[];
   /** detached small components (dots), indices into shapes */
   dotIdx: number[];
   W: number;
@@ -43,13 +48,17 @@ export interface Silhouette {
 
 export { NOMINAL_EM };
 
-/** Stack names into one connected shape (nominal size). */
+/**
+ * Stack names into one connected shape (nominal size). `fast` estimates where each name meets the
+ * ones above from outline profiles instead of proving a `neck`-wide connection.
+ */
 export function arrange(
   layouts: TextLayout[],
   arrangement: Arrangement,
   extraOverlap: number,
   neck: number,
   slide = true,
+  fast = false,
 ): NamePlacement[] {
   const placed: NamePlacement[] = [];
   if (!layouts.length) return placed;
@@ -86,7 +95,7 @@ export function arrange(
     return {
       index: i,
       shapes: translateShapes(layouts[i].shapes, dx, dy),
-      glyphs: layouts[i].glyphs.map((g) => ({ char: g.char, shapes: translateShapes(g.shapes, dx, dy) })),
+      glyphs: layouts[i].glyphs.map((g) => ({ char: g.char, word: g.word, shapes: translateShapes(g.shapes, dx, dy) })),
     };
   };
   placed.push(mk(0, 0));
@@ -96,6 +105,12 @@ export function arrange(
   const reach = !slide ? 0 : arrangement === 'center' ? 0.35 : arrangement === 'stagger' || arrangement === 'cascade' ? 0.08 : 0;
   for (let i = 1; i < layouts.length; i++) {
     if (reach > 0) nudge[i] = bestSlide(acc, mk(i, 0).shapes, reach * maxW, neck * 1.5 + extraOverlap * NOMINAL_EM + 0.03 * NOMINAL_EM);
+    const gap = fast ? profileGap(acc, mk(i, 0).shapes, neck, 'y') : NaN;
+    if (!Number.isNaN(gap)) {
+      placed.push(mk(i, -gap - neck * 0.6 - extraOverlap * NOMINAL_EM));
+      acc = union(acc, placed[i].shapes);
+      continue;
+    }
     // Binary search the vertical offset: far = not touching; near = heavy overlap.
     const accBB = shapesBBox(acc);
     const bb = shapesBBox(layouts[i].shapes);
@@ -103,13 +118,14 @@ export function arrange(
     const near = accBB.maxY - bb.minY - 0.9 * (bb.maxY - bb.minY);
     let lo = near,
       hi = far; // connected at lo, not at hi (assumed)
-    if (!connected(acc, mk(i, lo).shapes, neck)) {
+    const joins = connector(acc, mk(i, 0).shapes, neck);
+    if (!joins(0, lo)) {
       // fall back: overlap more aggressively by centring
       lo = accBB.minY - bb.minY;
     }
     for (let k = 0; k < 22; k++) {
       const mid = (lo + hi) / 2;
-      if (connected(acc, mk(i, mid).shapes, neck)) lo = mid;
+      if (joins(0, mid)) lo = mid;
       else hi = mid;
     }
     // A little extra beyond the minimum connection gives a sturdier seam.
@@ -118,44 +134,6 @@ export function arrange(
     acc = union(acc, p.shapes);
   }
   return placed;
-}
-
-const COL = 0.5; // profile column width (nominal units)
-
-/** Ignore detached dots (i, j…) when judging where names meet. */
-function bodies(ss: Shape[]): Shape[] {
-  const a = ss.map(shapeArea);
-  const m = Math.max(0, ...a);
-  return ss.filter((_, i) => a[i] >= 0.08 * m);
-}
-
-/**
- * Lowest (`bottom`) or highest (`top`) boundary y in each column x ∈ [k·COL, (k+1)·COL), keyed by k.
- * Columns the shapes don't cover are NaN.
- */
-function profile(ss: Shape[], k0: number, n: number, which: 'top' | 'bottom'): Float64Array {
-  const out = new Float64Array(n).fill(NaN);
-  const put = (k: number, y: number) => {
-    const j = k - k0;
-    if (j < 0 || j >= n) return;
-    const v = out[j];
-    if (Number.isNaN(v) || (which === 'top' ? y < v : y > v)) out[j] = y;
-  };
-  for (const s of ss)
-    for (const r of [s.outer, ...s.holes])
-      for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-        const a = r[j],
-          b = r[i];
-        const x0 = Math.min(a.x, b.x),
-          x1 = Math.max(a.x, b.x);
-        // sample at column centres the edge spans, plus its endpoints' columns
-        for (let k = Math.floor(x0 / COL); k <= Math.floor(x1 / COL); k++) {
-          const xc = Math.min(x1, Math.max(x0, (k + 0.5) * COL));
-          const t = x1 > x0 ? (xc - a.x) / (b.x - a.x) : 0;
-          put(k, a.y + t * (b.y - a.y));
-        }
-      }
-  return out;
 }
 
 /**
@@ -212,8 +190,8 @@ export interface SizedLayout {
   sil: Silhouette;
 }
 
-/** Scale + position the arranged names inside the body, per sizing mode. */
-export function sizeAndPlace(p: Project, placed: NamePlacement[], capHeightNominal: number): Silhouette {
+/** Scale + position the arranged names inside the body, per sizing mode. `fast` skips the thin-neck check. */
+export function sizeAndPlace(p: Project, placed: NamePlacement[], capHeightNominal: number, fast = false): Silhouette {
   const warnings: string[] = [];
   const all = union(placed.flatMap((n) => n.shapes));
   const bb = shapesBBox(all);
@@ -244,16 +222,22 @@ export function sizeAndPlace(p: Project, placed: NamePlacement[], capHeightNomin
   const f = (q: Pt): Pt => ({ x: q.x * scale + ox, y: q.y * scale + oy });
 
   const shapes = transformShapes(all, f);
-  // Per-name exclusive regions: earlier names own overlaps.
+  // Exclusive regions, per name or per word: earlier ones own overlaps.
+  const units: { name: number; word: number; shapes: Shape[] }[] = [];
+  for (const n of placed) {
+    const words = [...new Set(n.glyphs.map((g) => g.word))].sort((a, b) => a - b);
+    if (!p.piecing.splitWords || words.length < 2) units.push({ name: n.index, word: -1, shapes: n.shapes });
+    else for (const w of words) units.push({ name: n.index, word: w, shapes: union(n.glyphs.filter((g) => g.word === w).flatMap((g) => g.shapes)) });
+  }
   const regions: Silhouette['regions'] = [];
   let taken: Shape[] = [];
-  for (const n of placed) {
-    const s = transformShapes(n.shapes, f);
+  for (const u of units) {
+    const s = transformShapes(u.shapes, f);
     const own = taken.length ? difference(s, taken) : s;
-    regions.push({ name: n.index, shapes: own.filter((x) => shapeArea(x) > 0.05) });
+    regions.push({ name: u.name, word: u.word, shapes: own.filter((x) => shapeArea(x) > 0.05) });
     taken = taken.length ? union(taken, s) : s;
   }
-  const glyphs = placed.flatMap((n) => n.glyphs.map((g) => ({ name: n.index, char: g.char, shapes: transformShapes(g.shapes, f) })));
+  const glyphs = placed.flatMap((n) => n.glyphs.map((g) => ({ name: n.index, word: g.word, char: g.char, shapes: transformShapes(g.shapes, f) })));
 
   // Components: largest is the body; small ones are dots. Big extra components = not welded.
   const areas = shapes.map(shapeArea);
@@ -266,7 +250,7 @@ export function sizeAndPlace(p: Project, placed: NamePlacement[], capHeightNomin
   });
 
   // Thin necks: compare against an opening at the minimum neck width.
-  const opened = opening(shapes, p.piecing.minNeck);
+  const opened = fast ? shapes : opening(shapes, p.piecing.minNeck);
   const lost = shapesArea(shapes) - shapesArea(opened);
   if (opened.length > shapes.length || lost > 0.03 * shapesArea(shapes))
     warnings.push(
