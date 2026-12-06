@@ -274,7 +274,7 @@ export function ProofView() {
           Proved at run time: {pr.jointPairs} cut pairs ({pr.jointByInvariant} by invariants, {pr.jointByBnb} by branch-and-bound) and {pr.chiralChecked} self-flip checks.
         </li>
         <li>
-          Branch-and-bound evaluations: {pr.evals.toLocaleString()} · candidate cuts tried: {pr.redraws} · layout variant {(pr.variant ?? 0) + 1} · merges {pr.merges}
+          Branch-and-bound evaluations: {pr.evals.toLocaleString()} · candidate cuts tried: {pr.redraws} · layout {(pr.variant ?? 0) + 1} · merges {pr.merges}
         </li>
         {!pr.ok && <li class="err">Unproved joints: {pr.failures.length}</li>}
       </ul>

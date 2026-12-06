@@ -1,6 +1,7 @@
 import { signal, effect, batch } from '@preact/signals';
 import { defaultProject, type Project } from './model';
 import type { Design } from './pipeline';
+import { betterScore, layoutScore, pieceBasis } from './layouts';
 import type { WorkerIn, WorkerOut } from './worker/engine.worker';
 
 const KEY = 'namejig.project.v1';
@@ -38,20 +39,41 @@ export const status = signal<{ busy: boolean; stage: string; frac: number; error
 });
 
 export function update(f: (p: Project) => void) {
-  const next: Project = structuredClone(project.value);
+  const prev = project.value;
+  const next: Project = structuredClone(prev);
   f(next);
+  // A change to anything the pieces depend on starts again from the first layout.
+  if (next.piecing.layout && next.piecing.layout === prev.piecing.layout && pieceBasis(next) !== pieceBasis(prev)) next.piecing.layout = 0;
   project.value = next;
 }
+
+/**
+ * "Try again": build another layout in the background and switch to it only if it is better.
+ * `basis` is the project it was for, so a later change to the pieces clears the message and
+ * restarts the count; `tried` is the highest layout tried for that basis.
+ */
+export const trial = signal<{ busy: boolean; stage: string; frac: number; basis: string; tried: number; message: string }>({
+  busy: false,
+  stage: '',
+  frac: 0,
+  basis: '',
+  tried: 0,
+  message: '',
+});
 
 // ---------- worker ----------
 const worker = new Worker(new URL('./worker/engine.worker.ts', import.meta.url), { type: 'module' });
 let nextId = 1;
 let pendingCompute = 0;
+let pendingTrial = 0;
+let trialCtx: { base: string; layout: number; from: [number, number]; fromLayout: number } | null = null;
 const zipWaiters = new Map<number, (d: Uint8Array | null, err?: string) => void>();
 
 worker.onmessage = (ev: MessageEvent<WorkerOut>) => {
   const m = ev.data;
   if (m.type === 'progress' && m.id === pendingCompute) status.value = { ...status.value, busy: true, stage: m.stage, frac: m.frac };
+  else if (m.type === 'progress' && m.id === pendingTrial) trial.value = { ...trial.value, stage: m.stage, frac: m.frac };
+  else if (m.type === 'trial' && m.id === pendingTrial) finishTrial(m.score);
   else if (m.type === 'result' && m.id === pendingCompute)
     batch(() => {
       design.value = m.design;
@@ -61,11 +83,57 @@ worker.onmessage = (ev: MessageEvent<WorkerOut>) => {
   else if (m.type === 'error') {
     if (zipWaiters.has(m.id)) zipWaiters.get(m.id)!(null, m.message);
     else if (m.id === pendingCompute) status.value = { ...status.value, busy: false, error: m.message };
+    else if (m.id === pendingTrial) {
+      pendingTrial = 0;
+      trial.value = { ...trial.value, busy: false, message: `Layout ${trialCtx!.layout + 1} failed: ${m.message}` };
+    }
   }
 };
 
 function send(m: WorkerIn) {
   worker.postMessage(m);
+}
+
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function describe([joints, locks]: [number, number]): string {
+  if (!joints && !locks) return 'fully locked';
+  const parts = [plural(joints, 'joint') + ' without a knob'];
+  if (locks) parts.push(plural(locks, 'piece') + ' failing the lock rule');
+  return parts.join(', ');
+}
+
+export function tryAgain() {
+  const p = project.value;
+  const d = design.value;
+  if (!d || status.value.busy || trial.value.busy) return;
+  const basis = pieceBasis(p);
+  const tried = trial.value.basis === basis ? trial.value.tried : 0;
+  const layout = Math.max(tried, p.piecing.layout) + 1;
+  const cand = structuredClone(p);
+  cand.piecing.layout = layout;
+  pendingTrial = nextId++;
+  trialCtx = { base: JSON.stringify(p), layout, from: layoutScore(d.pieceResult), fromLayout: p.piecing.layout };
+  trial.value = { busy: true, stage: `Trying layout ${layout + 1}`, frac: 0, basis, tried: layout, message: '' };
+  send({ type: 'trial', id: pendingTrial, project: cand });
+}
+
+function finishTrial(score: [number, number]) {
+  const ctx = trialCtx!;
+  pendingTrial = 0;
+  trialCtx = null;
+  // The project changed while this was running: the result no longer applies.
+  if (JSON.stringify(project.value) !== ctx.base) {
+    trial.value = { ...trial.value, busy: false, message: '' };
+    return;
+  }
+  const better = betterScore(score, ctx.from);
+  const message = better
+    ? `Layout ${ctx.layout + 1} is better (${describe(score)}; layout ${ctx.fromLayout + 1} had ${describe(ctx.from)}).`
+    : `Layout ${ctx.layout + 1} isn't better (${describe(score)}), so layout ${ctx.fromLayout + 1} stays (${describe(ctx.from)}).`;
+  batch(() => {
+    trial.value = { ...trial.value, busy: false, message };
+    if (better) update((q) => void (q.piecing.layout = ctx.layout));
+  });
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined;

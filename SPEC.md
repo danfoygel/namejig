@@ -89,7 +89,8 @@ Rules for all algorithms:
 - Cuts (edge and tab) must stay inside the two pieces they separate, keep a minimum material width to every other edge (including the other cuts of both pieces) and to themselves, and never self-intersect. Near a joint's end points a cut may come no closer to a neighbouring edge than 75 % of what the original straight joint had.
 - Final pieces are rebuilt from their rings: every joint stretch is replaced by its cut curve, so neighbours share exactly the same points.
 - Pieces smaller than 0.3 × size² are merged into their longest neighbour.
-- **Repair loop.** If a joint can't get a unique knob, both pieces across it are merged, as a batch (every failed joint in one round, each piece touched once). Up to 3 rounds per layout, then the layout is re-seeded. There are up to 6 layout variants, and the user's seed always picks the first, so results are reproducible.
+- **Repair loop.** If a joint can't get a unique knob, both pieces across it are merged, as a batch (every failed joint in one round, each piece touched once), for up to 3 rounds. Only one layout is built per run.
+- **Try again.** A button builds the next layout (the partition re-seeded) in the background and switches to it only if it is strictly better: fewer joints without a unique knob, then fewer pieces failing the lock rule. The layout number is saved with the project, so results are reproducible; changing anything the pieces depend on goes back to layout 1.
 - **Soft contacts.** A joint shorter than 1.5 × minJoint that has no room for a unique knob may stay knobless, but only if the lock rule still holds without it. The certificate reports how many there are.
 
 ### Lock rule (no piece can move into a counter)

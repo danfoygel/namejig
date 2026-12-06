@@ -1,4 +1,4 @@
-import { design, download, project, requestZip, status, update, view } from './state';
+import { design, download, project, requestZip, status, trial, update, view } from './state';
 import { Sidebar } from './ui/Sidebar';
 import { Views } from './ui/Views';
 import { defaultProject } from './model';
@@ -59,6 +59,10 @@ export function App() {
           {s.busy ? (
             <span>
               <span class="spin" /> {s.stage} {Math.round(s.frac * 100)}%
+            </span>
+          ) : trial.value.busy ? (
+            <span>
+              <span class="spin" /> {trial.value.stage} {Math.round(trial.value.frac * 100)}%
             </span>
           ) : s.error ? (
             <span class="err">{s.error}</span>

@@ -1,13 +1,19 @@
 /// <reference lib="webworker" />
 import { zipSync, strToU8 } from 'fflate';
 import { computeDesign, couponFile, exportFiles, type Design } from '../pipeline';
+import { layoutScore } from '../layouts';
 import type { Project } from '../model';
 
-export type WorkerIn = { type: 'compute'; id: number; project: Project } | { type: 'export'; id: number; project: Project; coupon?: boolean };
+export type WorkerIn =
+  | { type: 'compute'; id: number; project: Project }
+  /** Build a design without showing it, and report how good its layout is. */
+  | { type: 'trial'; id: number; project: Project }
+  | { type: 'export'; id: number; project: Project; coupon?: boolean };
 
 export type WorkerOut =
   | { type: 'progress'; id: number; stage: string; frac: number }
   | { type: 'result'; id: number; design: Design; ms: number }
+  | { type: 'trial'; id: number; score: [number, number]; ms: number }
   | { type: 'zip'; id: number; data: Uint8Array; files: string[] }
   | { type: 'error'; id: number; message: string };
 
@@ -43,6 +49,8 @@ async function run(msg: WorkerIn) {
     }
     if (msg.type === 'compute') {
       post({ type: 'result', id: msg.id, design, ms: performance.now() - t0 });
+    } else if (msg.type === 'trial') {
+      post({ type: 'trial', id: msg.id, score: layoutScore(design.pieceResult), ms: performance.now() - t0 });
     } else {
       const files = msg.coupon ? [couponFile(msg.project)] : exportFiles(design, msg.project);
       const zipped = zipSync(Object.fromEntries(files.map((f) => [f.name, strToU8(f.data)])));
