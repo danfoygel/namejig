@@ -27,6 +27,8 @@ export const hoverPiece = signal(-1);
 export const hoverGap = signal(-1);
 /** highlight the thin-necked parts cut out of the L2 frame (session only) */
 export const showDropped = signal(false);
+/** highlight joints too short to take a knob, in the step-3/4 design view (session only) */
+export const showShortJoints = signal(false);
 export const status = signal<{ busy: boolean; stage: string; frac: number; error: string; ms: number }>({
   busy: false,
   stage: '',

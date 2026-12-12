@@ -5,7 +5,7 @@ import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/t
 import { arrange, NOMINAL_EM, reshapeLetters, sizeAndPlace, type Silhouette } from './geom/layout';
 import { buildFrame, buildL2, type FrameGeom, type Part } from './geom/frame';
 import type { GapInfo } from './geom/gaps';
-import { makePieces, mergeSegments, rawPartition, segment, type PieceResult, type Progress } from './geom/piecing';
+import { makePieces, mergeSegments, minJointLen, rawPartition, segment, type PieceResult, type Progress } from './geom/piecing';
 import { colorPieces, minColors, type MinColors } from './geom/color';
 import { nest, applyPlacement, type NestResult } from './geom/nest';
 import { offset, shapeArea, shapesBBox, translateShapes } from './geom/clip';
@@ -56,6 +56,10 @@ export type PieceSummary = Omit<PieceResult, 'raw' | 'pieces' | 'knobs' | 'cuts'
   plainCuts: Pt[][];
   /** cut curves of the knobless joints beside pieces that can move */
   lockCuts: Pt[][];
+  /** shortest joint that can take a knob (mm), for the limits this was built with */
+  minJoint: number;
+  /** cut curves of the joints shorter than minJoint */
+  shortCuts: Pt[][];
 };
 
 /**
@@ -311,6 +315,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     );
   design.pieces = pr.pieces.map((s, i) => ({ shape: s, color: col.colors[i], name: pr.name[i] }));
   design.pieceKey = hash(pieceKey);
+  const minJoint = minJointLen({ minNeck: p.piecing.minNeck, minWall: p.piecing.minWall, lockMargin: p.piecing.lockMargin });
   design.pieceResult = {
     name: pr.name,
     lock: pr.lock,
@@ -322,6 +327,8 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     failedCuts: pr.failedJoints.map((id) => pr.cuts[id]),
     plainCuts: pr.joints.filter((j) => !pr.knobs[j.id] && !pr.failedJoints.includes(j.id) && pr.cuts[j.id]).map((j) => pr.cuts[j.id]),
     lockCuts: pr.lock.knobless.map((id) => pr.cuts[id]),
+    minJoint,
+    shortCuts: pr.joints.filter((j) => j.length < minJoint && pr.cuts[j.id]).map((j) => pr.cuts[j.id]),
   };
   design.colorConflicts = col.conflicts;
   design.minColors = need;
