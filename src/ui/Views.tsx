@@ -399,15 +399,26 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
   // fade the pieces while a problem overlay is on, so the highlights stand out
   const dim = (knobs && ((showFailed && noKnob > 0) || (showLock && lockPieces.length > 0) || shortCuts.length > 0)) || (showClash && clash.length > 0);
   const palette = p.materials.stock.filter((s) => s.forPieces).map((s) => s.id);
+  // step through the colours none of the piece's neighbours wear (all of them if every one is taken)
   const cycle = (i: number) => {
     const cur = d.pieces[i].color;
-    const next = palette[(palette.indexOf(cur) + 1) % palette.length];
-    update((q) => {
-      if (q.colors.overrideKey !== d.pieceKey) {
-        q.colors.overrides = {};
-        q.colors.overrideKey = d.pieceKey;
+    const taken = new Set(r.neighbors[i].map((j) => d.pieces[j].color));
+    const free = palette.filter((c) => !taken.has(c));
+    const ring = free.length ? free : palette;
+    const at = palette.indexOf(cur);
+    let next = cur;
+    for (let k = 1; k <= palette.length; k++) {
+      const c = palette[(at + k) % palette.length];
+      if (ring.includes(c)) {
+        next = c;
+        break;
       }
-      q.colors.overrides[String(i)] = next;
+    }
+    if (next === cur) return;
+    // pin every piece to the colour it shows now, so the click changes this piece and nothing else
+    update((q) => {
+      q.colors.overrides = Object.fromEntries(d.pieces.map((pc, k) => [String(k), k === i ? next : pc.color]));
+      q.colors.overrideKey = d.pieceKey;
     });
   };
   const hover = hoverPiece.value;

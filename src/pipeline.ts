@@ -62,6 +62,8 @@ export type PieceSummary = Omit<PieceResult, 'raw' | 'pieces' | 'knobs' | 'cuts'
   minJoint: number;
   /** cut curves of the joints shorter than minJoint */
   shortCuts: Pt[][];
+  /** pieces that share a joint, per piece (they must differ in colour) */
+  neighbors: number[][];
 };
 
 /**
@@ -312,6 +314,8 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     );
 
   const edges = pr.joints.map((j) => [j.a, j.b] as [number, number]);
+  const adjacent: number[][] = pr.pieces.map(() => []);
+  for (const [a, b] of edges) if (a !== b && !adjacent[a].includes(b)) (adjacent[a].push(b), adjacent[b].push(a));
   design.pieces = pr.pieces.map((s, i) => ({ shape: s, color: '', name: pr.name[i] }));
   design.pieceKey = hash(pieceKey);
   const minJoint = minJointLen({ minNeck: p.piecing.minNeck, minWall: p.piecing.minWall, lockMargin: p.piecing.lockMargin });
@@ -328,6 +332,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     lockCuts: pr.lock.knobless.map((id) => pr.cuts[id]),
     minJoint,
     shortCuts: pr.joints.filter((j) => j.length < minJoint && pr.cuts[j.id]).map((j) => pr.cuts[j.id]),
+    neighbors: adjacent,
   };
   if (stage === 3) return done();
 

@@ -366,12 +366,21 @@ function ColoursStep() {
       <Section title="Colouring" open>
         {ok && <MinColorsNote />}
         <div class="row">
-          <button onClick={() => update((q) => void (q.colors.seed = 1 + Math.floor(Math.random() * 99999)))}>🎲 Re-colour</button>
+          <button
+            onClick={() =>
+              update((q) => {
+                q.colors.seed = 1 + Math.floor(Math.random() * 99999);
+                q.colors.overrides = {};
+              })
+            }
+          >
+            🎲 Re-colour
+          </button>
           <button disabled={!Object.keys(p.colors.overrides).length} onClick={() => update((q) => void (q.colors.overrides = {}))}>
             Clear my changes
           </button>
         </div>
-        <div class="muted small">Re-colour deals the colours out again so no two touching pieces match. Click a piece in the view to cycle its colour by hand.</div>
+        <div class="muted small">Re-colour deals all the colours out again (dropping your changes) so no two touching pieces match. Click a piece in the view to cycle it through the colours its neighbours aren’t using; nothing else changes.</div>
       </Section>
     </>
   );
