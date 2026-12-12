@@ -36,7 +36,12 @@ describe('word boundaries', () => {
     }
     // some joints run between words
     const unitOf = (i: number) => sil.regions.findIndex((r) => shapesArea(intersect([pr.raw[i]], r.shapes)) > 0.5);
-    expect(pr.joints.some((j) => unitOf(j.a) !== unitOf(j.b))).toBe(true);
+    const seams = pr.joints.filter((j) => unitOf(j.a) !== unitOf(j.b));
+    expect(seams.length).toBeGreaterThan(0);
+    // cuts between words carry no knob, and the puzzle still locks without them
+    expect(seams.filter((j) => pr.knobs[j.id])).toEqual([]);
+    expect(pr.proof.wordSeams).toBe(seams.length);
+    expect(pr.lock.ok).toBe(true);
 
     const d = await computeDesign(p, () => {});
     expect(d.errors).toEqual([]);
