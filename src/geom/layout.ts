@@ -1,6 +1,6 @@
 // Multi-name arrangement, connectivity, sizing. Produces the puzzle silhouette in body coords
 // (origin = top-left of L1, y down).
-import type { Arrangement, Project } from '../model';
+import { NOMINAL_EM, type Arrangement, type Project } from '../model';
 import type { Pt, Shape } from './types';
 import {
   difference,
@@ -14,11 +14,10 @@ import {
   translateShapes,
   union,
 } from './clip';
-import type { GlyphShape, TextLayout } from './text';
+import { mapOutline, type GlyphShape, type Outline, type TextLayout } from './text';
 import { connector } from './connect';
 import { bodies, COL, profile, profileGap } from './profile';
 
-const NOMINAL_EM = 100; // mm em size used before scaling
 
 export interface NamePlacement {
   index: number;
@@ -37,8 +36,11 @@ export interface Silhouette {
   regions: { name: number; word: number; shapes: Shape[] }[];
   /** exclusive regions, one per word of each name (whatever `splitWords` says): step 1 colours them */
   words: { name: number; word: number; shapes: Shape[] }[];
-  /** glyphs in body coords, tagged with name and word */
-  glyphs: { name: number; word: number; char: string; shapes: Shape[] }[];
+  /**
+   * glyphs in body coords, tagged with name (in layout order: blank names are skipped), word and
+   * letter index, with their outlines as nodes (for editing them by hand)
+   */
+  glyphs: { name: number; word: number; char: string; index: number; shapes: Shape[]; outline: Outline }[];
   /** detached small components (dots), indices into shapes */
   dotIdx: number[];
   /** where the L2 frame beside the outer ring is cut away (see buildL2): no wall there */
@@ -101,7 +103,11 @@ export function arrange(
     return {
       index: i,
       shapes: translateShapes(layouts[i].shapes, dx, dy),
-      glyphs: layouts[i].glyphs.map((g) => ({ char: g.char, word: g.word, shapes: translateShapes(g.shapes, dx, dy) })),
+      glyphs: layouts[i].glyphs.map((g) => ({
+        ...g,
+        shapes: translateShapes(g.shapes, dx, dy),
+        outline: mapOutline(g.outline, (q) => ({ x: q.x + dx, y: q.y + dy })),
+      })),
     };
   };
   placed.push(mk(0, 0));
@@ -248,7 +254,9 @@ export function sizeAndPlace(p: Project, placed: NamePlacement[], capHeightNomin
   });
   const words = exclusive(wordUnits);
   const regions = p.piecing.splitWords || !multiWord ? words : exclusive(placed.map((n) => ({ name: n.index, word: -1, shapes: n.shapes })));
-  const glyphs = placed.flatMap((n) => n.glyphs.map((g) => ({ name: n.index, word: g.word, char: g.char, shapes: transformShapes(g.shapes, f) })));
+  const glyphs = placed.flatMap((n) =>
+    n.glyphs.map((g) => ({ name: n.index, word: g.word, char: g.char, index: g.index, shapes: transformShapes(g.shapes, f), outline: mapOutline(g.outline, f) })),
+  );
 
   // Components: largest is the body; small ones are dots. Big extra components = not welded.
   const areas = shapes.map(shapeArea);

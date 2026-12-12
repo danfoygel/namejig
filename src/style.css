@@ -550,3 +550,14 @@ table.stock input[type='checkbox'] {
 .scatter .avgkey {
   color: #111;
 }
+
+/* a button that reads as a link, inside a line of text */
+button.linkish {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #1f6feb;
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}

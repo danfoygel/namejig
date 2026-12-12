@@ -10,6 +10,22 @@ export interface NameEntry {
   text: string;
 }
 
+/**
+ * Nodes of one letter's outline moved by hand (step 1). It applies only while the name still reads
+ * `text` and the font is still `font` ("id@weight"); otherwise it is kept but ignored.
+ */
+export interface LetterEdit {
+  /** index into `names` */
+  name: number;
+  /** the name's trimmed text when the edit was made */
+  text: string;
+  /** index of the letter in the trimmed text (code points) */
+  index: number;
+  font: string;
+  /** node index → how far it moved, in em (y down) */
+  moves: Record<string, [number, number]>;
+}
+
 export interface Stock {
   id: string;
   name: string;
@@ -38,6 +54,8 @@ export interface Project {
   names: NameEntry[];
   font: { id: string; family: string; weight: number; ext: boolean };
   tracking: number; // em units
+  /** letter outlines reshaped by hand (step 1) */
+  letterEdits: LetterEdit[];
   arrangement: Arrangement;
   /** extra overlap between stacked names, in em (beyond the minimum that connects them) */
   lineOverlap: number;
@@ -91,12 +109,16 @@ export interface Project {
 
 const IN = 25.4;
 
+/** em size (mm) names are laid out at before they are scaled to fit: letter edits are in em, so they survive resizing */
+export const NOMINAL_EM = 100;
+
 export function defaultProject(): Project {
   return {
     version: 1,
     names: [{ text: 'Olivia' }],
     font: { id: 'lilita-one', family: 'Lilita One', weight: 400, ext: true },
     tracking: -0.02,
+    letterEdits: [],
     arrangement: 'center',
     lineOverlap: 0,
     slideNames: true,
@@ -151,3 +173,21 @@ export function migrate(p: Partial<Project>): Project {
   };
   return merge(d, p);
 }
+
+/** The font a letter edit was made in. */
+export const fontKey = (p: Project): string => `${p.font.id}@${p.font.weight}`;
+
+/** Does this letter edit still apply (same name text, same font)? */
+export function editApplies(p: Project, e: LetterEdit): boolean {
+  return e.font === fontKey(p) && p.names[e.name]?.text.trim() === e.text && Object.keys(e.moves).length > 0;
+}
+
+/** The letter edits in effect for name `name` (an index into `names`), by letter index. */
+export function nameEdits(p: Project, name: number): Map<number, Record<string, [number, number]>> {
+  const m = new Map<number, Record<string, [number, number]>>();
+  for (const e of p.letterEdits) if (e.name === name && editApplies(p, e)) m.set(e.index, e.moves);
+  return m;
+}
+
+/** Index into `names` of each name that is laid out (the non-blank ones), in layout order. */
+export const laidOutNames = (p: Project): number[] => p.names.flatMap((n, i) => (n.text.trim() ? [i] : []));

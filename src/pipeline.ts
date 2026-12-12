@@ -1,5 +1,5 @@
 // End-to-end design pipeline (pure apart from font fetching). Runs in a Web Worker; also used by tests.
-import type { Arrangement, Project, Step } from './model';
+import { laidOutNames, nameEdits, type Arrangement, type Project, type Step } from './model';
 import type { Pt, Shape } from './geom/types';
 import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/text';
 import { arrange, NOMINAL_EM, sizeAndPlace, type Silhouette } from './geom/layout';
@@ -108,21 +108,25 @@ export async function getFont(p: Project): Promise<LoadedFont> {
 }
 
 function layouts(font: LoadedFont, p: Project, fast: boolean): TextLayout[] {
-  return p.names
-    .filter((n) => n.text.trim())
-    .map((n) =>
-      cached(`lay|${fast}|${p.font.id}|${p.font.weight}|${p.tracking}|${p.piecing.minNeck}|${n.text}|${!!font.ext}`, () =>
-        layoutText(font, n.text.trim(), NOMINAL_EM, p.tracking, Math.max(3.5, p.piecing.minNeck * 1.2), fast),
-      ),
+  return laidOutNames(p).map((i) => {
+    const text = p.names[i].text.trim();
+    const edits = nameEdits(p, i);
+    const ek = JSON.stringify([...edits]);
+    return cached(`lay|${fast}|${p.font.id}|${p.font.weight}|${p.tracking}|${p.piecing.minNeck}|${text}|${!!font.ext}|${ek}`, () =>
+      layoutText(font, text, NOMINAL_EM, p.tracking, Math.max(3.5, p.piecing.minNeck * 1.2), fast, edits),
     );
+  });
 }
+
+/** The letter edits in effect, as a cache key. */
+const editsKey = (p: Project) => JSON.stringify(laidOutNames(p).map((i) => [...nameEdits(p, i)]));
 
 /**
  * The names laid out and sized. `fast` estimates the welds and stacking from outline profiles (tens
  * of milliseconds instead of seconds), unless the exact layout is already known.
  */
 export function silhouetteFor(font: LoadedFont, p: Project, kind: Arrangement = p.arrangement, fast = false): Silhouette {
-  const base = (f: boolean) => `${f}|${p.font.id}|${p.font.weight}|${p.tracking}|${p.names.map((n) => n.text).join('/')}|${kind}|${p.lineOverlap}|${p.slideNames}|${p.piecing.minNeck}`;
+  const base = (f: boolean) => `${f}|${p.font.id}|${p.font.weight}|${p.tracking}|${p.names.map((n) => n.text).join('/')}|${kind}|${p.lineOverlap}|${p.slideNames}|${p.piecing.minNeck}|${editsKey(p)}`;
   const key = (f: boolean) => `sil|${base(f)}|${JSON.stringify(p.sizing)}|${JSON.stringify(p.margins)}|${JSON.stringify(p.frame.holes)}|${p.piecing.splitWords}`;
   if (fast && memo.has(`arr|${base(false)}`)) fast = false;
   return cached(key(fast), () => {
@@ -236,7 +240,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
 
   // ---------- step 2: pieces ----------
   const voidKey = voids.map((v) => [Math.round(shapeArea(v)), shapesBBox([v])]);
-  const silKey = JSON.stringify([sil.shapes.length, sil.W, sil.H, shapesBBox(sil.shapes), p.names, p.font, p.tracking, p.arrangement, p.lineOverlap, p.slideNames, p.sizing, p.margins, voidKey]);
+  const silKey = JSON.stringify([sil.shapes.length, sil.W, sil.H, shapesBBox(sil.shapes), p.names, p.font, p.tracking, p.arrangement, p.lineOverlap, p.slideNames, p.sizing, p.margins, voidKey, editsKey(p)]);
   const { algorithm, seed, pieceSize, splitWords, minNeck } = p.piecing;
   const segKey = JSON.stringify([silKey, algorithm, seed, pieceSize, splitWords, minNeck]);
   progress('Cutting into pieces', 0);

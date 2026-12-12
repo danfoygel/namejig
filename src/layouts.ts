@@ -19,7 +19,7 @@ export function betterScore(a: [number, number], b: [number, number]): boolean {
 /** Every project field the piece layout depends on, apart from which layout it is. */
 export function pieceBasis(p: Project): string {
   const { layout: _layout, ...piecing } = p.piecing;
-  return JSON.stringify([p.names, p.font, p.tracking, p.arrangement, p.lineOverlap, p.slideNames, piecing, p.proof, p.sizing, p.margins, p.frame.holes]);
+  return JSON.stringify([p.names, p.font, p.tracking, p.letterEdits, p.arrangement, p.lineOverlap, p.slideNames, piecing, p.proof, p.sizing, p.margins, p.frame.holes]);
 }
 
 /**
@@ -28,7 +28,7 @@ export function pieceBasis(p: Project): string {
  */
 export function stepBasis(p: Project, k: 1 | 2 | 3): string {
   const { algorithm, seed, pieceSize, splitWords, minNeck, minWall, lockMargin, layout, merges } = p.piecing;
-  const s1 = [p.names, p.font, p.tracking, p.arrangement, p.lineOverlap, p.slideNames, p.sizing, p.margins, minNeck, p.frame.holes];
+  const s1 = [p.names, p.font, p.tracking, p.letterEdits, p.arrangement, p.lineOverlap, p.slideNames, p.sizing, p.margins, minNeck, p.frame.holes];
   const s2 = [algorithm, seed, pieceSize, splitWords, merges];
   const s3 = [minWall, lockMargin, p.proof, layout];
   return JSON.stringify(k === 1 ? s1 : k === 2 ? [s1, s2] : [s1, s2, s3]);
