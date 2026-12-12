@@ -8,7 +8,7 @@ import { Thumb } from './svg';
 import { SHORT_JOINT, THIN_NECK } from './Views';
 import { PieceScatter } from './PieceScatter';
 import { editCounts } from './LetterEditor';
-import type { Algorithm, Arrangement, SizingMode, Step, Stock } from '../model';
+import { laidOutNames, nameColors, type Algorithm, type Arrangement, type Project, type SizingMode, type Step, type Stock } from '../model';
 
 const IN = 25.4;
 const ALG_LABEL: Record<string, string> = { stroke: 'Stroke-following', letter: 'Per letter', voronoi: 'Voronoi', grid: 'Grid' };
@@ -97,6 +97,7 @@ function NamesStep() {
                 onClick={() =>
                   update((q) => {
                     q.names.splice(i, 1);
+                    q.colors.off.splice(i, 1);
                     // letter edits name their name by index: follow the names that move up
                     q.letterEdits = q.letterEdits.filter((e) => e.name !== i).map((e) => (e.name > i ? { ...e, name: e.name - 1 } : e));
                   })
@@ -318,25 +319,80 @@ function MergeControls() {
   );
 }
 
+/**
+ * Offer colour `id` to name `n` (an index into `names`) or take it away. A sheet is for pieces while
+ * any name uses it: ticking a sheet that is for no name offers it to this name alone, and unticking
+ * it from the last name that had it takes it off the piece sheets.
+ */
+function offerColour(q: Project, id: string, n: number, on: boolean) {
+  const s = q.materials.stock.find((x) => x.id === id)!;
+  const names = laidOutNames(q);
+  const off = (q.colors.off = q.names.map((_, i) => q.colors.off[i] ?? []));
+  const drop = (i: number) => (off[i] = (off[i] ?? []).filter((x) => x !== id));
+  if (on) {
+    if (!s.forPieces) for (const i of names) off[i] = [...drop(i), id];
+    s.forPieces = true;
+    drop(n);
+  } else {
+    off[n] = [...drop(n), id];
+    if (names.every((i) => off[i].includes(id))) {
+      s.forPieces = false;
+      off.forEach((_, i) => drop(i));
+    }
+  }
+}
+
 function ColoursStep() {
   const p = project.value;
   const d = design.value;
   const ok = coloured(d);
-  // how many pieces each colour went to
+  const names = laidOutNames(p);
+  // how many pieces each colour went to, in all and per name (layout order)
   const used = new Map<string, number>();
-  if (ok) for (const pc of d.pieces) used.set(pc.color, (used.get(pc.color) ?? 0) + 1);
+  const usedBy = new Map<string, number>();
+  if (ok)
+    for (const pc of d.pieces) {
+      used.set(pc.color, (used.get(pc.color) ?? 0) + 1);
+      usedBy.set(`${pc.name}|${pc.color}`, (usedBy.get(`${pc.name}|${pc.color}`) ?? 0) + 1);
+    }
   const tinted = p.materials.stock.map((s, i) => ({ s, i })).filter(({ s }) => !s.clear);
+  const multi = names.length > 1;
   return (
     <>
       <Section title="Colours on offer" open>
-        <div class="muted small">Each colour is a sheet of tinted acrylic. Untick a colour to leave it out; sheet sizes and thickness are set in step 5.</div>
+        <div class="muted small">
+          Each colour is a sheet of tinted acrylic. Untick a colour to leave it out{multi ? ' of that name' : ''}; sheet sizes and thickness are set in step 5.
+        </div>
         <table class="palette">
+          {multi && (
+            <thead>
+              <tr>
+                {names.map((i) => (
+                  <th class="namecol" title={p.names[i].text.trim()}>
+                    <span>{p.names[i].text.trim()}</span>
+                  </th>
+                ))}
+                <th colSpan={4} />
+              </tr>
+            </thead>
+          )}
           <tbody>
             {tinted.map(({ s, i }) => (
               <tr class={s.forPieces ? '' : 'off'}>
-                <td>
-                  <input type="checkbox" title="Use for pieces" checked={s.forPieces} onChange={() => update((q) => void (q.materials.stock[i].forPieces = !s.forPieces))} />
-                </td>
+                {names.map((n, k) => {
+                  const on = s.forPieces && !p.colors.off[n]?.includes(s.id);
+                  const label = p.names[n].text.trim();
+                  return (
+                    <td class="check">
+                      <input
+                        type="checkbox"
+                        title={multi ? `Use ${s.name} for ${label}${on && ok ? ` (${usedBy.get(`${k}|${s.id}`) ?? 0} pc)` : ''}` : 'Use for pieces'}
+                        checked={on}
+                        onChange={() => update((q) => offerColour(q, s.id, n, !on))}
+                      />
+                    </td>
+                  );
+                })}
                 <td>
                   <input type="color" value={s.color} onChange={(e) => update((q) => void (q.materials.stock[i].color = (e.target as HTMLInputElement).value))} />
                 </td>
@@ -612,10 +668,15 @@ function FrameStep() {
 function MinColorsNote() {
   const d = design.value as Coloured;
   const { k, exact } = d.minColors;
-  const have = project.value.materials.stock.filter((s) => s.forPieces).length;
+  const p = project.value;
+  const have = p.materials.stock.filter((s) => s.forPieces).length;
   const used = new Set(d.pieces.map((q) => q.color).filter(Boolean)).size;
+  // names with fewer colours ticked than that: some of their neighbouring pieces may have to match
+  const few = laidOutNames(p)
+    .map((i) => ({ name: p.names[i].text.trim(), n: nameColors(p, i).length }))
+    .filter((x) => x.n < k);
   return (
-    <div class={`mincolors ${have < k ? 'short' : ''}`}>
+    <div class={`mincolors ${have < k || few.length ? 'short' : ''}`}>
       <div>
         This layout needs{' '}
         <b>
@@ -627,7 +688,9 @@ function MinColorsNote() {
       <div class="muted small">
         {have < k
           ? `Only ${have} sheet${have === 1 ? ' is' : 's are'} marked for pieces: mark ${k - have} more, or some neighbours will match.`
-          : `Using ${used} of ${have} piece colour${have === 1 ? '' : 's'}.`}
+          : few.length
+            ? `${few.map((x) => `${x.name} has only ${x.n}`).join(', ')} ticked: tick more, or some neighbours may match.`
+            : `Using ${used} of ${have} piece colour${have === 1 ? '' : 's'}.`}
         {exact ? '' : ' (Search stopped early; fewer may be possible.)'}
       </div>
     </div>

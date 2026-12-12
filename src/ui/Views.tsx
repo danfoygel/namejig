@@ -3,7 +3,7 @@ import type { AcrylicScene } from './scene3d';
 import { design, hoverGap, hoverPiece, project, showDropped, showShortJoints, showThinNecks, smallPieces, status, thinNeckMin, thinNecks, update, view, type View } from '../state';
 import type { Connected, Design } from '../pipeline';
 import { minKnobJoint } from '../geom/piecing/knobs';
-import type { Project } from '../model';
+import { laidOutNames, nameColors, type Project } from '../model';
 import type { Pt, Shape } from '../geom/types';
 import { applyPlacement } from '../geom/nest';
 import { interiorPoint } from '../geom/connect';
@@ -414,9 +414,10 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
   // fade the pieces while a problem overlay is on, so the highlights stand out
   const dim =
     (knobs && ((showFailed && noKnob > 0) || (showLock && lockPieces.length > 0) || shortCuts.length > 0 || thin.length > 0)) || (showClash && clash.length > 0);
-  const palette = p.materials.stock.filter((s) => s.forPieces).map((s) => s.id);
-  // step through the colours none of the piece's neighbours wear (all of them if every one is taken)
+  // step through the colours of the piece's name that none of its neighbours wear (all of them if every one is taken)
   const cycle = (i: number) => {
+    const palette = nameColors(p, laidOutNames(p)[d.pieces[i].name] ?? -1);
+    if (!palette.length) return;
     const cur = d.pieces[i].color;
     const taken = new Set(r.neighbors[i].map((j) => d.pieces[j].color));
     const free = palette.filter((c) => !taken.has(c));

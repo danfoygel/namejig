@@ -107,7 +107,12 @@ export interface Project {
   /** false-fit tolerance (mm) for whole cut curves between pieces */
   proof: { tau: number };
   fit: { kerf: number; pieceGap: number; pocketGap: number; slideGap: number };
-  colors: { seed: number; overrides: Record<string, string>; overrideKey: string };
+  /**
+   * seed: how the colours are dealt out; overrides: pieces coloured by hand (they apply only on the
+   * pieces they were made on, overrideKey). off: per name (index into `names`), the piece colours
+   * left out for that name's pieces.
+   */
+  colors: { seed: number; overrides: Record<string, string>; overrideKey: string; off: string[][] };
   materials: {
     bed: { w: number; h: number };
     stock: Stock[];
@@ -147,7 +152,7 @@ export function defaultProject(): Project {
     piecing: { algorithm: 'stroke', seed: 1, pieceSize: 0.9 * IN, minNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, layout: 0, merges: [], mergeKey: '' },
     proof: { tau: 0.5 },
     fit: { kerf: 0.18, pieceGap: 0.1, pocketGap: 0.1, slideGap: 0.4 },
-    colors: { seed: 1, overrides: {}, overrideKey: '' },
+    colors: { seed: 1, overrides: {}, overrideKey: '', off: [] },
     materials: {
       bed: { w: 24 * IN, h: 12 * IN },
       stock: [
@@ -209,3 +214,7 @@ export const layoutEdits = (p: Project): Map<number, LetterChange>[] => laidOutN
 
 /** Index into `names` of each name that is laid out (the non-blank ones), in layout order. */
 export const laidOutNames = (p: Project): number[] => p.names.flatMap((n, i) => (n.text.trim() ? [i] : []));
+
+/** The piece colours (stock ids) on offer to name `name` (an index into `names`). */
+export const nameColors = (p: Project, name: number): string[] =>
+  p.materials.stock.filter((s) => s.forPieces && !p.colors.off[name]?.includes(s.id)).map((s) => s.id);
