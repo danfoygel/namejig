@@ -712,6 +712,9 @@ export function AcrylicView() {
   );
 }
 
+/** Initial camera for the Layers view: tilt (rotateX), spin (rotateZ), zoom. */
+const LAYERS_CAM = { tilt: 58, spin: -28, zoom: 1 };
+
 export function LayersView() {
   const d = design.value!;
   const p = project.value;
@@ -754,17 +757,49 @@ export function LayersView() {
       ),
     },
   ];
+  const [cam, setCam] = useState(LAYERS_CAM);
+  const drag = useRef<{ x: number; y: number; tilt: number; spin: number } | null>(null);
+  const onDown = (e: PointerEvent) => {
+    if (e.button !== 0) return;
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    drag.current = { x: e.clientX, y: e.clientY, tilt: cam.tilt, spin: cam.spin };
+  };
+  const onMove = (e: PointerEvent) => {
+    const g = drag.current;
+    if (!g) return;
+    const tilt = Math.max(0, Math.min(180, g.tilt - (e.clientY - g.y) * 0.4));
+    setCam((c) => ({ ...c, tilt, spin: g.spin - (e.clientX - g.x) * 0.4 }));
+  };
+  const onUp = () => (drag.current = null);
+  const onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    setCam((c) => ({ ...c, zoom: Math.max(0.3, Math.min(3, c.zoom * Math.exp(-e.deltaY * 0.0015))) }));
+  };
   return (
     <div class="viewwrap layers">
-      <div class="stack3d">
-        {planes.map((pl, i) => (
-          <div class="plane" style={{ transform: `rotateX(58deg) rotateZ(-28deg) translateZ(${(i - 1) * 110}px)` }}>
-            <svg viewBox={vb} preserveAspectRatio="xMidYMid meet">
-              {pl.draw}
-            </svg>
-            <div class="planelabel">{pl.label}</div>
-          </div>
-        ))}
+      <div class="viewbar">
+        <button onClick={() => setCam(LAYERS_CAM)}>reset view</button>
+        <span class="muted">drag to rotate · scroll to zoom · double-click to reset</span>
+      </div>
+      <div
+        class="layerstage"
+        onPointerDown={onDown}
+        onPointerMove={onMove}
+        onPointerUp={onUp}
+        onPointerCancel={onUp}
+        onWheel={onWheel}
+        onDblClick={() => setCam(LAYERS_CAM)}
+      >
+        <div class="stack3d" style={{ transform: `scale(${cam.zoom})` }}>
+          {planes.map((pl, i) => (
+            <div class="plane" style={{ transform: `rotateX(${cam.tilt}deg) rotateZ(${cam.spin}deg) translateZ(${(i - 1) * 110}px)` }}>
+              <svg viewBox={vb} preserveAspectRatio="xMidYMid meet">
+                {pl.draw}
+              </svg>
+              <div class="planelabel">{pl.label}</div>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

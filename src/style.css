@@ -441,10 +441,21 @@ table.stock input[type='checkbox'] {
   cursor: grabbing;
 }
 .viewwrap.layers {
+  overflow: hidden;
+}
+.layerstage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
   align-items: center;
   justify-content: center;
   perspective: 1800px;
-  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.layerstage:active {
+  cursor: grabbing;
 }
 .stack3d {
   position: relative;
