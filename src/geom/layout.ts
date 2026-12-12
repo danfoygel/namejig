@@ -48,6 +48,8 @@ export interface Silhouette {
   voids?: Shape[];
   /** holes filled by gap islands glued into L2 (see betweenLetterGaps): their edges hold like the wall */
   walls?: Shape[];
+  /** areas no cut may come within min wall of (the hanging holes through the L4 border) */
+  keepOut?: Shape[];
   W: number;
   H: number;
   scale: number;

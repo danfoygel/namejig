@@ -19,7 +19,14 @@ export function betterScore(a: [number, number], b: [number, number]): boolean {
 /** Every project field the piece layout depends on, apart from which layout it is. */
 export function pieceBasis(p: Project): string {
   const { layout: _layout, ...piecing } = p.piecing;
-  return JSON.stringify([p.names, p.font, p.tracking, p.letterEdits, p.arrangement, p.lineOverlap, p.slideNames, p.singleColor, piecing, p.proof, p.sizing, p.margins, p.frame.holes]);
+  return JSON.stringify([p.names, p.font, p.tracking, p.letterEdits, p.arrangement, p.lineOverlap, p.slideNames, p.singleColor, piecing, p.proof, p.sizing, p.margins, p.frame.holes, borderBasis(p)]);
+}
+
+/** What the L4 border's pieces depend on beyond the names': its width, and the cover it runs round. */
+function borderBasis(p: Project): unknown {
+  if (!p.border.on) return null;
+  const { overhang, strip, crossbar, tongue } = p.frame;
+  return [p.border.width, overhang, strip, crossbar, tongue.tipGap, tongue.length, tongue.rootMargin];
 }
 
 /**
@@ -29,9 +36,9 @@ export function pieceBasis(p: Project): string {
 export function stepBasis(p: Project, k: 1 | 2 | 3 | 4): string {
   const { algorithm, seed, pieceSize, splitWords, minNeck, minWall, lockMargin, layout, merges } = p.piecing;
   const s1 = [p.names, p.font, p.tracking, p.letterEdits, p.arrangement, p.lineOverlap, p.slideNames, p.singleColor, p.sizing, p.margins, minNeck, p.frame.holes];
-  const s2 = [algorithm, seed, pieceSize, splitWords, merges];
+  const s2 = [algorithm, seed, pieceSize, splitWords, merges, borderBasis(p)];
   const s3 = [minWall, lockMargin, p.proof, layout];
   // the piece colours on offer, and how they are dealt out
-  const s4 = [p.colors, p.materials.stock.filter((s) => s.forPieces).map((s) => [s.id, s.color])];
+  const s4 = [p.colors, p.materials.stock.filter((s) => s.forPieces).map((s) => [s.id, s.color]), p.border.on && p.border.color];
   return JSON.stringify([s1, s2, s3, s4].slice(0, k));
 }

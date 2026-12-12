@@ -112,6 +112,13 @@ export interface Project {
   };
   /** false-fit tolerance (mm) for whole cut curves between pieces */
   proof: { tau: number };
+  /**
+   * L4 border: a frame of jigsaw pieces, `width` wide, glued round the front of the cover with its
+   * outer edge flush with the cover's. Cut at the names' piece size, all from one stock sheet (`color`,
+   * a stock id; '' = the last piece colour), which the names then don't use. Its cuts are proved
+   * unique among themselves.
+   */
+  border: { on: boolean; width: number; color: string };
   fit: { kerf: number; pieceGap: number; pocketGap: number; slideGap: number };
   /**
    * seed: how the colours are dealt out; overrides: pieces coloured by hand (they apply only on the
@@ -158,6 +165,7 @@ export function defaultProject(): Project {
     },
     piecing: { algorithm: 'stroke', seed: 1, pieceSize: 0.9 * IN, minNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, layout: 0, merges: [], mergeKey: '' },
     proof: { tau: 0.5 },
+    border: { on: false, width: 1 * IN, color: '' },
     fit: { kerf: 0.18, pieceGap: 0.1, pocketGap: 0.1, slideGap: 0.4 },
     colors: { seed: 1, overrides: {}, overrideKey: '', off: [] },
     materials: {
@@ -222,6 +230,21 @@ export const layoutEdits = (p: Project): Map<number, LetterChange>[] => laidOutN
 /** Index into `names` of each name that is laid out (the non-blank ones), in layout order. */
 export const laidOutNames = (p: Project): number[] => p.names.flatMap((n, i) => (n.text.trim() ? [i] : []));
 
-/** The piece colours (stock ids) on offer to name `name` (an index into `names`). */
-export const nameColors = (p: Project, name: number): string[] =>
-  p.materials.stock.filter((s) => s.forPieces && !p.colors.off[name]?.includes(s.id)).map((s) => s.id);
+/**
+ * The piece colours (stock ids) on offer to name `name` (an index into `names`): those ticked for it,
+ * less the L4 border's colour (its own, so its pieces stand apart) unless that would leave none.
+ */
+export function nameColors(p: Project, name: number): string[] {
+  const all = p.materials.stock.filter((s) => s.forPieces && !p.colors.off[name]?.includes(s.id)).map((s) => s.id);
+  if (!p.border.on) return all;
+  const b = borderStock(p);
+  const rest = all.filter((c) => c !== b);
+  return rest.length ? rest : all;
+}
+
+/** The stock the L4 border is cut from: the chosen one, else the last piece colour ('' if none). */
+export function borderStock(p: Project): string {
+  const st = p.materials.stock;
+  if (p.border.color && st.some((s) => s.id === p.border.color)) return p.border.color;
+  return st.filter((s) => s.forPieces).at(-1)?.id ?? '';
+}

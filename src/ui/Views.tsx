@@ -3,7 +3,7 @@ import type { AcrylicScene } from './scene3d';
 import { design, hoverGap, hoverPiece, project, showDropped, showShortJoints, showThinNecks, smallPieces, status, thinNeckMin, thinNecks, update, view, type View } from '../state';
 import type { Connected, Design } from '../pipeline';
 import { minKnobJoint } from '../geom/piecing/knobs';
-import { laidOutNames, nameColors, type Project } from '../model';
+import { borderStock, laidOutNames, nameColors, type Project } from '../model';
 import type { Pt, Shape } from '../geom/types';
 import { applyPlacement } from '../geom/nest';
 import { polyLen } from '../geom/piecing/joints';
@@ -51,6 +51,10 @@ function Backdrop({ d }: { d: Design }) {
       <P shapes={l2Frame(d).flatMap((s) => s.holes.map((h) => ({ outer: h, holes: [] })))} fill="url(#emptyHatch)" />
       <P shapes={l2Frame(d)} fill={L2_FILL} stroke="#678" stroke-width="0.35" />
       <Gaps d={d} />
+      {/* the L4 border, on the cover's front (its pieces, once cut, are drawn over this) */}
+      {d.border && (
+        <P shapes={[d.border.ring]} fill={stockColor(project.value, d.border.color)} fill-opacity="0.45" stroke="#555" stroke-width="0.3" stroke-dasharray="2 1.5" />
+      )}
     </>
   );
 }
@@ -142,7 +146,14 @@ function NeckMark({ at, neck, color, fs, label }: { at: Pt; neck: number; color:
 function Overlay({ d }: { d: Design }) {
   const W = d.W;
   const L3 = d.partIndex['L3'];
-  const frontEngrave = (L3?.engrave ?? []).map((s) => ({ outer: s.outer.map((q) => ({ x: W - q.x, y: q.y })), holes: s.holes.map((h) => h.map((q) => ({ x: W - q.x, y: q.y }))) }));
+  // the border's glue lines lie under its pieces: draw only the engraving inside the border's window (the text)
+  const inside = (s: Shape) => {
+    const w = d.border?.inner;
+    if (!w) return true;
+    const b = bboxOf([s]);
+    return W - b.x1 >= w.x && W - b.x0 <= w.x + w.w && b.y0 >= w.y && b.y1 <= w.y + w.h;
+  };
+  const frontEngrave = (L3?.engrave ?? []).filter(inside).map((s) => ({ outer: s.outer.map((q) => ({ x: W - q.x, y: q.y })), holes: s.holes.map((h) => h.map((q) => ({ x: W - q.x, y: q.y }))) }));
   return (
     <>
       {(L3?.scores ?? []).map((l) => (
@@ -423,6 +434,13 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
   // step through the colours of the piece's name that none of its neighbours wear (all of them if every one is taken);
   // in single colour mode the whole name changes, through the colours no other name wears
   const cycle = (i: number) => {
+    // the border is all one colour: step it through the tinted sheets (the names give up the one it takes)
+    if (d.pieces[i].border) {
+      const opts = p.materials.stock.filter((s) => !s.clear).map((s) => s.id);
+      const next = opts[(opts.indexOf(borderStock(p)) + 1) % opts.length];
+      if (next && next !== borderStock(p)) update((q) => void (q.border.color = next));
+      return;
+    }
     const name = d.pieces[i].name;
     const palette = nameColors(p, laidOutNames(p)[name] ?? -1);
     if (!palette.length) return;
@@ -775,9 +793,11 @@ export function LayersView() {
       draw: (
         <>
           <P shapes={l2Layer(d)} fill="#dfeaf0" fill-opacity="0.85" stroke="#567" stroke-width="0.4" />
-          {d.pieces.map((pc) => (
-            <P shapes={[pc.shape]} fill={stockColor(p, pc.color)} stroke="#333" stroke-width="0.3" />
-          ))}
+          {d.pieces
+            .filter((pc) => !pc.border)
+            .map((pc) => (
+              <P shapes={[pc.shape]} fill={stockColor(p, pc.color)} stroke="#333" stroke-width="0.3" />
+            ))}
           {['s3b-left', 's3b-right', 's3b-top'].map((id) => (
             <P shapes={part(d, id)} fill="#b9d0de" stroke="#567" stroke-width="0.4" />
           ))}
@@ -795,6 +815,24 @@ export function LayersView() {
         </>
       ),
     },
+    ...(d.border
+      ? [
+          {
+            label: 'Outer plane: L4 border (glued to the cover’s front)',
+            draw: (
+              <>
+                {d.pieces.some((pc) => pc.border) ? (
+                  d.pieces
+                    .filter((pc) => pc.border)
+                    .map((pc) => <P shapes={[pc.shape]} fill={stockColor(p, pc.color)} stroke="#333" stroke-width="0.3" />)
+                ) : (
+                  <P shapes={[d.border.ring]} fill={stockColor(p, d.border.color)} fill-opacity="0.6" stroke="#333" stroke-width="0.3" />
+                )}
+              </>
+            ),
+          },
+        ]
+      : []),
   ];
   const [cam, setCam] = useState(LAYERS_CAM);
   const drag = useRef<{ x: number; y: number; tilt: number; spin: number } | null>(null);
@@ -831,7 +869,7 @@ export function LayersView() {
       >
         <div class="stack3d" style={{ transform: `scale(${cam.zoom})` }}>
           {planes.map((pl, i) => (
-            <div class="plane" style={{ transform: `rotateX(${cam.tilt}deg) rotateZ(${cam.spin}deg) translateZ(${(i - 1) * 110}px)` }}>
+            <div class="plane" style={{ transform: `rotateX(${cam.tilt}deg) rotateZ(${cam.spin}deg) translateZ(${(i - (planes.length - 1) / 2) * 110}px)` }}>
               <svg viewBox={vb} preserveAspectRatio="xMidYMid meet">
                 {pl.draw}
               </svg>
@@ -891,7 +929,17 @@ export function SheetsView() {
                       </>
                     );
                   }
-                  return <P shapes={shp} fill={st?.clear ? '#cfe0ea' : st?.color} fill-opacity="0.85" stroke="#222" stroke-width="0.35" />;
+                  // engraving (blue) and score lines (red), as they go to the laser
+                  const eng = pt.engrave.map((s) => ({ outer: s.outer.map(tf), holes: s.holes.map((h) => h.map(tf)) }));
+                  return (
+                    <>
+                      <P shapes={shp} fill={st?.clear ? '#cfe0ea' : st?.color} fill-opacity="0.85" stroke="#222" stroke-width="0.35" />
+                      {eng.length > 0 && <P shapes={eng} fill="#3a6fd8" />}
+                      {pt.scores.map((l) => (
+                        <path d={lineD(l.map(tf))} stroke="#e00" stroke-width="0.4" fill="none" />
+                      ))}
+                    </>
+                  );
                 })}
               </svg>
             </div>
@@ -922,6 +970,12 @@ export function ProofView() {
         <li>
           Proved at run time: {pr.jointPairs} cut pairs ({pr.jointByInvariant} by invariants, {pr.jointByBnb} by branch-and-bound) and {pr.chiralChecked} self-flip checks.
         </li>
+        {r.border && (
+          <li>
+            L4 border: {r.border.pieces} pieces, {r.border.knobs} knobs on {r.border.joints} joints. Its cuts are proved against each other, not against the names’ (its colour tells
+            them apart), and it is glued to the cover, so the lock rule below is about the names.
+          </li>
+        )}
         {project.value.singleColor && (
           <li>Single colour mode: each cut is proved against the cuts that share a name with it, not against other names' cuts (their colours tell the names apart).</li>
         )}

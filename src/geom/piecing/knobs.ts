@@ -405,11 +405,14 @@ export class CutContext {
   readonly lim: KnobLimits;
   /** current cut curve per joint (initially the straight joint) */
   readonly cur: Pt[][];
-  constructor(adj: Adjacency, raw: Shape[], lim: KnobLimits) {
+  /** closed rings every cut must keep clear of, like any edge (hanging holes through the border) */
+  keepOut: Pt[][];
+  constructor(adj: Adjacency, raw: Shape[], lim: KnobLimits, keepOut: Pt[][] = []) {
     this.adj = adj;
     this.raw = raw;
     this.lim = lim;
     this.cur = adj.joints.map((j) => j.pts);
+    this.keepOut = keepOut;
   }
   /** Boundary of pieces a and b except joint `skip`, as a segment grid. */
   obstacles(a: number, b: number, skip: number): SegGrid {
@@ -420,6 +423,7 @@ export class CutContext {
         if (run.joint >= 0 && pc === b && this.adj.joints[run.joint].a === a) continue; // shared with a: added once
         g.addPolyline(run.joint >= 0 ? this.cur[run.joint] : run.pts);
       }
+    for (const r of this.keepOut) g.addPolyline([...r, r[0]]);
     return g;
   }
 }
