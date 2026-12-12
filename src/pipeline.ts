@@ -4,6 +4,7 @@ import type { Pt, Shape } from './geom/types';
 import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/text';
 import { arrange, NOMINAL_EM, reshapeLetters, sizeAndPlace, type Silhouette } from './geom/layout';
 import { buildFrame, buildL2, type FrameGeom, type Part } from './geom/frame';
+import type { GapInfo } from './geom/gaps';
 import { makePieces, mergeSegments, rawPartition, segment, type PieceResult, type Progress } from './geom/piecing';
 import { colorPieces, minColors, type MinColors } from './geom/color';
 import { nest, applyPlacement, type NestResult } from './geom/nest';
@@ -73,6 +74,8 @@ export interface Design {
   frame: FrameGeom;
   /** parts of the L2 frame cut away because they would hang by a thin neck (left empty) */
   dropped: Shape[];
+  /** gaps between letters: islands cut from L2 stock and glued into the pocket (also in L2's region) */
+  gaps: GapInfo[];
   partIndex: Record<string, Part>;
   coverSize: { w: number; h: number };
   /** stage 2 on */
@@ -193,9 +196,11 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   warnings.push(...sil0.warnings);
   // L2 comes first: where it drops a thin-necked part of the frame, the pieces beside it lose their
   // wall, and the lock rule has to know.
-  const l2 = buildL2(p, sil0.W, sil0.H, sil0.shapes);
+  const l2 = buildL2(p, sil0.W, sil0.H, sil0.shapes, sil0.glyphs.map((g) => g.shapes));
   const voids = offset(l2.dropped, p.fit.pocketGap + 0.05);
-  const sil: Silhouette = voids.length ? { ...sil0, voids } : sil0;
+  // a glued-in gap island holds the pieces around it: its hole in the silhouette is a wall
+  const walls = offset(l2.gaps.map((g) => g.shape), p.fit.pocketGap + 0.05);
+  const sil: Silhouette = voids.length || walls.length ? { ...sil0, voids, walls } : sil0;
   if (l2.dropped.length)
     warnings.push(
       `${l2.dropped.length} part(s) of the L2 frame ${DROPPED_NOTE} thinner than ${p.frame.minWeb} mm, so they are cut away and left empty (hatched); the pieces beside them are held by their knobs alone.`,
@@ -224,6 +229,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     words,
     frame,
     dropped: l2.dropped,
+    gaps: l2.gaps,
     partIndex,
     coverSize: { w: frame.cover.w, h: frame.cover.h },
     algorithmThumbs: [],
@@ -245,7 +251,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   if (stage === 1) return done();
 
   // ---------- step 2: pieces ----------
-  const voidKey = voids.map((v) => [Math.round(shapeArea(v)), shapesBBox([v])]);
+  const voidKey = [...voids, ...walls].map((v) => [Math.round(shapeArea(v)), shapesBBox([v])]);
   const silKey = JSON.stringify([sil.shapes.length, sil.W, sil.H, shapesBBox(sil.shapes), p.names, p.font, p.tracking, p.arrangement, p.lineOverlap, p.slideNames, p.sizing, p.margins, voidKey, editsKey(p)]);
   const { algorithm, seed, pieceSize, splitWords, minNeck } = p.piecing;
   const segKey = JSON.stringify([silKey, algorithm, seed, pieceSize, splitWords, minNeck]);

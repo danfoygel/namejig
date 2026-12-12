@@ -46,6 +46,8 @@ export interface Silhouette {
   dotIdx: number[];
   /** where the L2 frame beside the outer ring is cut away (see buildL2): no wall there */
   voids?: Shape[];
+  /** holes filled by gap islands glued into L2 (see betweenLetterGaps): their edges hold like the wall */
+  walls?: Shape[];
   W: number;
   H: number;
   scale: number;
