@@ -885,7 +885,51 @@ export function SheetsView() {
                       </>
                     );
                   }
-                  return <P shapes={shp} fill={st?.clear ? '#cfe0ea' : st?.color} fill-opacity="0.85" stroke="#222" stroke-width="0.35" />;
+                  const fill = st?.clear ? '#cfe0ea' : st?.color;
+                  const part = <P shapes={shp} fill={fill} fill-opacity="0.85" stroke="#222" stroke-width="0.35" />;
+                  if (!pt.inner) return part;
+                  // the scrap the pocket leaves: counters and seams cut through it, and the gaps
+                  // between letters cut in place, to be glued back into the pocket
+                  const inPlace = (d.gaps ?? []).map((g, i) => ({ g, i })).filter((x) => x.g.inPocket);
+                  const tfs = (ss: Shape[]) => ss.map((s) => ({ outer: s.outer.map(tf), holes: s.holes.map((h) => h.map(tf)) }));
+                  return (
+                    <>
+                      {part}
+                      <P shapes={tfs(pt.inner.counters)} fill="none" stroke="#222" stroke-width="0.35">
+                        <title>A letter's opening: cut out, so the scrap comes away shaped like the letters</title>
+                      </P>
+                      {pt.inner.seams.map((l) => (
+                        <polyline points={l.map((q) => tf(q)).map((q) => `${q.x},${q.y}`).join(' ')} fill="none" stroke="#222" stroke-width="0.35">
+                          <title>Seam between names: each name's scrap comes away as a piece of its own</title>
+                        </polyline>
+                      ))}
+                      {inPlace.map(({ g, i }) => {
+                        const at = tf(interiorPoint(g.shape));
+                        return (
+                          <>
+                            <P shapes={tfs([g.shape])} fill={GAP_FILL} stroke={GAP_LINE} stroke-width="0.35">
+                              <title>Gap {i + 1} between letters: cut in place from the pocket's scrap; glue it into the pocket where the design shows it</title>
+                            </P>
+                            <text
+                              x={at.x}
+                              y={at.y}
+                              font-size="2.6"
+                              font-weight="700"
+                              text-anchor="middle"
+                              dominant-baseline="middle"
+                              fill={GAP_LINE}
+                              stroke="#fff"
+                              stroke-width="0.6"
+                              paint-order="stroke"
+                              pointer-events="none"
+                            >
+                              G{i + 1}
+                            </text>
+                          </>
+                        );
+                      })}
+                    </>
+                  );
                 })}
               </svg>
             </div>

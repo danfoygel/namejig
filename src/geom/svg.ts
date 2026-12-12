@@ -37,6 +37,10 @@ export function shapesToD(ss: Shape[]): string {
 export interface SvgItem {
   /** closed cut rings; inner rings (holes) are emitted first so LightBurn cuts insides before outsides */
   cut: Shape[];
+  /** closed cuts inside the part's holes, through the scrap they leave: cut first, with the holes */
+  innerRings?: Ring[];
+  /** open cuts there (seams between pieces of scrap) */
+  innerLines?: Pt[][];
   score: Pt[][];
   engrave: Shape[];
   reference?: Ring[];
@@ -50,6 +54,8 @@ export function svgDocument(w: number, h: number, items: SvgItem[], colors: Laye
   const engrave: string[] = [];
   const ref: string[] = [];
   for (const it of items) {
+    for (const r of it.innerRings ?? []) inner.push(ringToD(r));
+    for (const l of it.innerLines ?? []) inner.push(lineToD(l));
     for (const s of it.cut) {
       for (const hole of s.holes) inner.push(ringToD(hole));
       outer.push(ringToD(s.outer));

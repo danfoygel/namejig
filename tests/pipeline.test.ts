@@ -3,6 +3,19 @@ import { writeFileSync, mkdirSync } from 'node:fs';
 import { defaultProject } from '../src/model';
 import { ALGORITHMS, computeDesign, exportFiles } from '../src/pipeline';
 import { betterScore, layoutScore, pieceBasis, stepBasis } from '../src/layouts';
+import ClipperLib from 'clipper-lib';
+import { difference, fromIPath, intersect, rect, SCALE, shapeArea, shapesArea, toIPath, transformShapes, union } from '../src/geom/clip';
+import { applyPlacement } from '../src/geom/nest';
+import type { Pt } from '../src/geom/types';
+
+/** Open lines grown to bands `w` wide (a stand-in for the laser's kerf). */
+function offsetLines(lines: Pt[][], w: number) {
+  const co = new ClipperLib.ClipperOffset(2, 10);
+  for (const l of lines) co.AddPath(toIPath(l), ClipperLib.JoinType.jtRound, ClipperLib.EndType.etOpenRound);
+  const out: ClipperLib.Paths = [];
+  co.Execute(out, (w / 2) * SCALE);
+  return union(out.map((r) => ({ outer: fromIPath(r), holes: [] })));
+}
 
 const OUT = process.env.NAMEJIG_OUT;
 
@@ -144,7 +157,50 @@ describe('pipeline', () => {
     for (const id of gapIds) expect(d.partIndex[id]).toMatchObject({ role: 'gap', label: `Gap ${id.slice(1)}` });
     const l2 = d.nests.find((n) => n.stockId === p.materials.assign.L2)!;
     const placed = l2.result.placements.map((pl) => pl.id);
-    for (const id of gapIds) expect(placed).toContain(id);
+    // a space the letters enclose is cut in place, from the scrap of L2's pocket; the rest on their own
+    const inner = d.partIndex.L2.inner!;
+    d.gaps.forEach((g, i) => {
+      if (g.inPocket) {
+        expect(d.partIndex[gapIds[i]].within).toBe('L2');
+        expect(inner.gaps).toContainEqual(g.shape);
+        expect(placed).not.toContain(gapIds[i]);
+      } else expect(placed).toContain(gapIds[i]);
+    });
+    // the counters are cut out of the scrap too, so it comes away shaped like the letters
+    expect(inner.counters.length).toBeGreaterThan(0);
+    const sheet = exportFiles(d, p).find((f) => f.name.startsWith('sheet-01'))!;
+    expect(sheet.data).toContain('id="cut-inner"');
+  });
+
+  it("cuts L2's pocket scrap into one piece per name", async () => {
+    const p = defaultProject();
+    p.names = [{ text: 'Kevin' }, { text: 'Megan' }, { text: 'Theo' }];
+    p.piecing.algorithm = 'grid';
+    p.piecing.pieceSize = 30;
+    const d = await computeDesign(p, () => {});
+    const L2 = d.partIndex.L2;
+    const { counters, gaps, seams } = L2.inner!;
+    expect(seams.length).toBeGreaterThan(0);
+    // the scrap as cut: what L2 takes out of its blank, less the islands, split along the seams
+    const o = p.frame.overhang;
+    const blank = rect(-o, 0, d.W + 2 * o, d.H);
+    const scrap = difference([blank], [...L2.region, ...counters, ...gaps]);
+    const kerf = offsetLines(seams, 0.05);
+    const bits = difference(scrap, kerf).filter((s) => shapeArea(s) > 1);
+    // each piece of scrap belongs to one name, and every name has some
+    const names = [...new Set(d.sil.words.map((w) => w.name))].map((n) => d.sil.words.filter((w) => w.name === n).flatMap((w) => w.shapes));
+    const owners = bits.map((b) => names.map((r, i) => (shapesArea(intersect([b], r)) > 0.5 ? i : -1)).filter((i) => i >= 0));
+    for (const own of owners) expect(own.length).toBeLessThanOrEqual(1);
+    expect(new Set(owners.flat()).size).toBe(names.length);
+    // nothing else is nested into the pocket, so the scrap stays whole
+    const l2nest = d.nests.find((n) => n.stockId === p.materials.assign.L2)!.result;
+    const at = l2nest.placements.find((pl) => pl.id === 'L2')!;
+    const pocket = transformShapes(scrap, (q) => applyPlacement(q, at));
+    for (const pl of l2nest.placements) {
+      if (pl.id === 'L2' || pl.sheet !== at.sheet) continue;
+      const part = transformShapes(d.partIndex[pl.id].region, (q) => applyPlacement(q, pl));
+      expect(shapesArea(intersect(part, pocket))).toBeLessThan(1e-3);
+    }
   });
 
   for (const alg of ALGORITHMS)
@@ -158,7 +214,8 @@ describe('pipeline', () => {
       expect(d.pieceResult!.lock.ok).toBe(true);
       // every piece is placed on some sheet
       const placed = d.nests.reduce((n, ns) => n + ns.result.placements.length, 0);
-      expect(placed).toBe(Object.keys(d.partIndex).length);
+      const inPlace = Object.values(d.partIndex).filter((pt) => pt.within).length;
+      expect(placed).toBe(Object.keys(d.partIndex).length - inPlace);
       const files = exportFiles(d, p);
       expect(files.some((f) => f.name === 'assembly-map.svg')).toBe(true);
       for (const f of files) expect(f.data).not.toContain('NaN');

@@ -3,12 +3,12 @@ import { laidOutNames, layoutEdits, nameColors, type Arrangement, type Project, 
 import type { Pt, Shape } from './geom/types';
 import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/text';
 import { arrange, NOMINAL_EM, reshapeLetters, sizeAndPlace, type Silhouette } from './geom/layout';
-import { buildFrame, buildL2, type FrameGeom, type Part } from './geom/frame';
+import { buildFrame, buildL2, scrapCuts, type FrameGeom, type Part } from './geom/frame';
 import { neckOf, type GapInfo } from './geom/gaps';
 import { makePieces, mergeSegments, minJointLen, rawPartition, segment, type PieceResult, type Progress } from './geom/piecing';
 import { colorPieces, minColors, type MinColors } from './geom/color';
 import { nest, applyPlacement, type NestResult } from './geom/nest';
-import { offset, shapeArea, shapesBBox, translateShapes } from './geom/clip';
+import { offset, shapeArea, shapesBBox, translateShapes, union } from './geom/clip';
 import { svgDocument, type SvgItem } from './geom/svg';
 import { couponSvg } from './geom/coupon';
 
@@ -385,7 +385,20 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   if (stage === 4) return done();
 
   // ---------- step 5: parts and cut sheets ----------
-  const parts: Part[] = [...frame.parts];
+  // L2's pocket leaves its scrap as one piece per name, with the letters' openings cut out
+  const nameOrder = [...new Set(sil.words.map((w) => w.name))];
+  const inner = cached(`scrap|${silKey}|${JSON.stringify([p.fit.pocketGap, p.frame])}`, () =>
+    scrapCuts(
+      p,
+      sil.W,
+      sil.H,
+      sil.shapes,
+      sil.glyphs.map((g) => g.shapes),
+      nameOrder.map((n) => union(sil.words.filter((w) => w.name === n).flatMap((w) => w.shapes))),
+      l2,
+    ),
+  );
+  const parts: Part[] = frame.parts.map((pt) => (pt.id === 'L2' ? { ...pt, inner } : pt));
   pr.pieces.forEach((s, i) => {
     parts.push({
       id: `P${i + 1}`,
@@ -414,6 +427,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   const nests = cached(`nest|${pieceKey}|${JSON.stringify([col.colors, p.fit, p.materials, p.frame, p.engrave, sil.W, sil.H])}`, () => {
     const byStock = new Map<string, Part[]>();
     for (const part of parts) {
+      if (part.within) continue; // cut in place inside another part
       const sid = part.role === 'piece' ? col.colors[part.piece!] : a[(part.role === 'gap' ? 'L2' : part.role) as keyof typeof a];
       if (!sid) continue;
       if (!byStock.has(sid)) byStock.set(sid, []);
@@ -428,7 +442,8 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
         h = Math.min(s.h, Math.max(bed.w, bed.h));
       const items = ps.map((part) => ({
         id: part.id,
-        shape: offset(part.region, p.fit.kerf / 2),
+        // a part with scrap cuts in its holes keeps them whole: nothing is nested into them
+        shape: offset(part.inner ? part.region.map((s) => ({ outer: s.outer, holes: [] })) : part.region, p.fit.kerf / 2),
         rotations: part.role === 'piece' || part.role === 'gap' ? [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330] : [0, 90],
       }));
       out.push({ stockId: sid, result: nest(items, [{ stockId: sid, w, h, qty: s.qty }], p.materials.spacing) });
@@ -462,8 +477,11 @@ export interface ExportFile {
 function placedItem(part: Part, pl: { rot: number; dx: number; dy: number }, kerf: number): SvgItem {
   const tf = (q: Pt) => applyPlacement(q, pl);
   const tShapes = (ss: Shape[]) => ss.map((s) => ({ outer: s.outer.map(tf), holes: s.holes.map((h) => h.map(tf)) }));
+  const islands = tShapes(offset(part.inner ? [...part.inner.counters, ...part.inner.gaps] : [], kerf / 2));
   return {
     cut: tShapes(offset(part.region, kerf / 2)),
+    innerRings: islands.flatMap((s) => [s.outer, ...s.holes]),
+    innerLines: (part.inner?.seams ?? []).map((l) => l.map(tf)),
     score: part.scores.map((l) => l.map(tf)),
     engrave: tShapes(part.engrave),
     label: part.label,

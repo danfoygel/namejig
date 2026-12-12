@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultProject } from '../src/model';
-import { buildFrame, buildL2 } from '../src/geom/frame';
+import { buildFrame, buildL2, scrapCuts } from '../src/geom/frame';
 import { betweenLetterGaps, gapIslands } from '../src/geom/gaps';
 import { difference, intersect, offset, rect, shapesArea, union } from '../src/geom/clip';
 import { extractJoints } from '../src/geom/piecing/joints';
@@ -36,6 +36,39 @@ describe('gaps between letters', () => {
     const parts = buildFrame(p, 100, 60, sil, [], l2).parts;
     const gap = parts.find((x) => x.role === 'gap');
     expect(gap).toMatchObject({ id: 'G1', label: 'Gap 1', region: [g.shape] });
+  });
+
+  it("cuts the counters and the gaps out of L2's pocket scrap, the gaps in place", () => {
+    const p = defaultProject();
+    const l2 = buildL2(p, 100, 60, sil, glyphs);
+    expect(l2.gaps[0].inPocket).toBe(true);
+    const parts = buildFrame(p, 100, 60, sil, [], l2).parts;
+    expect(parts.find((x) => x.role === 'gap')!.within).toBe('L2');
+    const cuts = scrapCuts(p, 100, 60, sil, glyphs, [sil], l2);
+    // the O's counter, with the pocket clearance all round
+    expect(cuts.counters.length).toBe(1);
+    expect(shapesArea(cuts.counters)).toBeCloseTo((14 - 2 * p.fit.pocketGap) * (24 - 2 * p.fit.pocketGap), 0);
+    expect(cuts.gaps).toEqual([l2.gaps[0].shape]);
+    // one name: one piece of scrap, no seams
+    expect(cuts.seams).toEqual([]);
+  });
+
+  it('splits the scrap between two names along the line between their regions', () => {
+    const p = defaultProject();
+    const g = p.fit.pocketGap;
+    // two overlapping bars; the overlap goes to the first
+    const a = [rect(10, 10, 40, 30)];
+    const b = [rect(40, 20, 40, 30)];
+    const pocket = union(a, b);
+    const l2 = buildL2(p, 100, 60, pocket, [a, b]);
+    const cuts = scrapCuts(p, 100, 60, pocket, [a, b], [a, difference(b, a)], l2);
+    expect(cuts.seams.length).toBeGreaterThan(0);
+    // the seam runs along the first bar's edge, from the pocket wall to the pocket wall
+    const pts = cuts.seams.flat();
+    const onSeam = (q: { x: number; y: number }) => (Math.abs(q.x - 50) < g + 0.05 && q.y >= 20 - g - 0.05) || (Math.abs(q.y - 40) < g + 0.05 && q.x >= 40 - g - 0.05);
+    for (const q of pts) expect(onSeam(q)).toBe(true);
+    expect(Math.min(...pts.map((q) => q.y))).toBeLessThan(20 - g + 0.05);
+    expect(Math.min(...pts.map((q) => q.x))).toBeLessThan(40 - g + 0.05);
   });
 
   it('glues in a part of the frame cut off between two letters, but not one in a bay of one letter', () => {
