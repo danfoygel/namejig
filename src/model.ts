@@ -3,8 +3,8 @@ export type Algorithm = 'letter' | 'stroke' | 'grid' | 'voronoi';
 export type SizingMode = 'width' | 'capHeight' | 'panel';
 export type Arrangement = 'center' | 'left' | 'right' | 'stagger' | 'cascade';
 
-/** The design steps, walked in order: 1 names & font, 2 pieces, 3 connectors, 4 frame & export. */
-export type Step = 1 | 2 | 3 | 4;
+/** The design steps, walked in order: 1 names & font, 2 pieces, 3 connectors, 4 colours, 5 frame & export. */
+export type Step = 1 | 2 | 3 | 4 | 5;
 
 export interface NameEntry {
   text: string;

@@ -65,6 +65,29 @@ describe('pipeline', () => {
     expect(three.pieceResult!.premerge).toEqual(two.seg!.pieces.map((pc) => pc.shape));
     expect(three.pieces.length).toBeLessThanOrEqual(two.seg!.pieces.length);
     expect(three.nests).toEqual([]);
+    // colouring is step 4's: no colours before it
+    expect(two.seg!.pieces.every((pc) => pc.color === '')).toBe(true);
+    expect(three.pieces.every((pc) => pc.color === '')).toBe(true);
+    expect(three.minColors).toBeNull();
+    expect(() => exportFiles(three, p)).toThrow();
+  });
+
+  it('step 4 colours the step-3 pieces so touching pieces differ, and nests nothing', async () => {
+    const p = defaultProject();
+    const three = await computeDesign(p, () => {}, { stage: 3 });
+    const four = await computeDesign(p, () => {}, { stage: 4 });
+    expect(four.pieces.map((pc) => pc.shape)).toEqual(three.pieces.map((pc) => pc.shape));
+    expect(four.pieces.every((pc) => pc.color !== '')).toBe(true);
+    expect(four.colorConflicts).toEqual([]);
+    expect(four.minColors!.k).toBeGreaterThan(1);
+    expect(four.nests).toEqual([]);
+    expect(() => exportFiles(four, p)).toThrow();
+    // a re-colour keeps the pieces, and step 5 nests them
+    p.colors.seed = 7;
+    const again = await computeDesign(p, () => {}, { stage: 4 });
+    expect(again.pieces.map((pc) => pc.shape)).toEqual(four.pieces.map((pc) => pc.shape));
+    const five = await computeDesign(p, () => {}, { stage: 5 });
+    expect(five.nests.length).toBeGreaterThan(0);
   });
 
   it('merges pieces by hand in step 2, only on the cut the merges were made on', async () => {
@@ -162,5 +185,15 @@ describe('layouts', () => {
     e.ui.step = 3;
     e.frame.tongue.count = 4;
     expect(stepBasis(e, 3)).toBe(stepBasis({ ...a, font: e.font }, 3));
+    // colours are step 4's decision
+    const f = structuredClone(a);
+    f.colors.seed = 9;
+    expect(stepBasis(f, 3)).toBe(stepBasis(a, 3));
+    expect(stepBasis(f, 4)).not.toBe(stepBasis(a, 4));
+    const g = structuredClone(a);
+    g.materials.stock.find((s) => s.forPieces)!.forPieces = false;
+    expect(stepBasis(g, 4)).not.toBe(stepBasis(a, 4));
+    g.materials.stock[0].qty += 3; // sheet counts are step 5's
+    expect(stepBasis(g, 4)).toBe(stepBasis({ ...g, materials: { ...g.materials, stock: a.materials.stock.map((s, i) => ({ ...s, forPieces: g.materials.stock[i].forPieces })) } }, 4));
   });
 });

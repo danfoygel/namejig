@@ -101,8 +101,8 @@ export function App() {
         </button>
         <button
           class="primary"
-          disabled={!d || s.busy || step < 4 || d.stage < 4}
-          title={step < 4 ? 'Walk through the steps to step 4 (Frame & export) first' : undefined}
+          disabled={!d || s.busy || step < 5 || d.stage < 5}
+          title={step < 5 ? 'Walk through the steps to step 5 (Frame & export) first' : undefined}
           onClick={() => exportZip(false)}
         >
           Export SVGs (.zip)

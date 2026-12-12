@@ -81,22 +81,26 @@ export interface Design {
   /** stage 2 on */
   algorithmThumbs: { alg: string; pieces: Shape[] }[];
   seg: SegView | null;
-  /** stage 3 on (empty or null before) */
+  /** stage 3 on (empty or null before); piece colours are '' until stage 4 */
   pieces: PieceView[];
   pieceKey: string;
   pieceResult: PieceSummary | null;
+  /** stage 4 on */
   colorConflicts: [number, number][];
   /** fewest colours that keep touching pieces apart, for this layout */
   minColors: MinColors | null;
-  /** stage 4 */
+  /** stage 5 */
   nests: { stockId: string; result: NestResult }[];
   warnings: string[];
   errors: string[];
 }
 
-/** A design built through step 3 or 4: pieces with connectors. */
-export type Connected = Design & { pieceResult: PieceSummary; minColors: MinColors };
+/** A design built through step 3 or later: pieces with connectors. */
+export type Connected = Design & { pieceResult: PieceSummary };
 export const connected = (d: Design | null): d is Connected => !!d && d.stage >= 3 && !!d.pieceResult;
+/** A design built through step 4 or later: pieces with connectors and colours. */
+export type Coloured = Connected & { minColors: MinColors };
+export const coloured = (d: Design | null): d is Coloured => connected(d) && d.stage >= 4 && !!d.minColors;
 
 const memo = new Map<string, unknown>();
 function cached<T>(key: string, f: () => T): T {
@@ -180,11 +184,12 @@ const pieceColors = (p: Project) => p.materials.stock.filter((s) => s.forPieces)
 
 /**
  * Build the design up to `stage`: 1 lays out the names (each word in its own colour), 2 cuts them
- * into pieces, 3 puts connectors on the pieces and proves them, 4 nests every part for cutting.
+ * into pieces, 3 puts connectors on the pieces and proves them, 4 colours the pieces, 5 nests every
+ * part for cutting.
  * `fast` (stage 1 only) gives a quick estimate of the layout.
  */
 export async function computeDesign(p: Project, progress: Progress = () => {}, opts: { stage?: Step; fast?: boolean } = {}): Promise<Design> {
-  const stage: Step = opts.stage ?? 4;
+  const stage: Step = opts.stage ?? 5;
   const fast = stage === 1 && !!opts.fast;
   progress('Loading font', 0);
   const font = await getFont(p);
@@ -262,11 +267,11 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   const hand = cached(`segm|${segKey}|${JSON.stringify(pairs)}`, () => mergeSegments(cut, sil, pairs));
   const seg = hand.seg;
   const segEdges = seg.adj.joints.map((j) => [j.a, j.b] as [number, number]);
-  const segCol = colorPieces(seg.raw.length, segEdges, palette, p.colors.seed, {});
   const neighbors: number[][] = seg.raw.map(() => []);
   for (const [a, b] of segEdges) if (!neighbors[a].includes(b)) (neighbors[a].push(b), neighbors[b].push(a));
   design.seg = {
-    pieces: seg.raw.map((s, i) => ({ shape: s, color: segCol.colors[i], name: seg.name[i] })),
+    // colours come in step 4
+    pieces: seg.raw.map((s, i) => ({ shape: s, color: '', name: seg.name[i] })),
     jointCount: segEdges.length,
     neighbors,
     members: hand.members,
@@ -299,17 +304,8 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
       `Pieces came out larger than the piece size asks for (average ${coarse.join(', ')}): joints that got no provably unique locking knob were merged. Short joints allow only a few cuts that differ by the false-fit tolerance τ = ${p.proof.tau} mm, so small pieces run out of them; a lower τ, larger pieces or a bolder font leaves more.`,
     );
 
-  // colours
-  const overrides = p.colors.overrideKey === hash(pieceKey) ? p.colors.overrides : {};
   const edges = pr.joints.map((j) => [j.a, j.b] as [number, number]);
-  const col = colorPieces(pr.pieces.length, edges, palette, p.colors.seed, overrides);
-  const need = cached(`mincol|${pieceKey}`, () => minColors(pr.pieces.length, edges));
-  if (col.conflicts.length)
-    warnings.push(
-      `${col.conflicts.length} pair(s) of neighbouring pieces share a colour.` +
-        (palette.length && palette.length < need.k ? ` This layout needs ${need.k} piece colours and only ${palette.length} are marked “for pieces”.` : ''),
-    );
-  design.pieces = pr.pieces.map((s, i) => ({ shape: s, color: col.colors[i], name: pr.name[i] }));
+  design.pieces = pr.pieces.map((s, i) => ({ shape: s, color: '', name: pr.name[i] }));
   design.pieceKey = hash(pieceKey);
   design.pieceResult = {
     name: pr.name,
@@ -323,11 +319,23 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     plainCuts: pr.joints.filter((j) => !pr.knobs[j.id] && !pr.failedJoints.includes(j.id) && pr.cuts[j.id]).map((j) => pr.cuts[j.id]),
     lockCuts: pr.lock.knobless.map((id) => pr.cuts[id]),
   };
-  design.colorConflicts = col.conflicts;
-  design.minColors = need;
   if (stage === 3) return done();
 
-  // ---------- step 4: parts and cut sheets ----------
+  // ---------- step 4: colours ----------
+  const overrides = p.colors.overrideKey === hash(pieceKey) ? p.colors.overrides : {};
+  const col = colorPieces(pr.pieces.length, edges, palette, p.colors.seed, overrides);
+  const need = cached(`mincol|${pieceKey}`, () => minColors(pr.pieces.length, edges));
+  if (col.conflicts.length)
+    warnings.push(
+      `${col.conflicts.length} pair(s) of neighbouring pieces share a colour.` +
+        (palette.length && palette.length < need.k ? ` This layout needs ${need.k} piece colours and only ${palette.length} are marked “for pieces”.` : ''),
+    );
+  design.pieces.forEach((pc, i) => (pc.color = col.colors[i]));
+  design.colorConflicts = col.conflicts;
+  design.minColors = need;
+  if (stage === 4) return done();
+
+  // ---------- step 5: parts and cut sheets ----------
   const parts: Part[] = [...frame.parts];
   pr.pieces.forEach((s, i) => {
     parts.push({
@@ -414,7 +422,7 @@ function placedItem(part: Part, pl: { rot: number; dx: number; dy: number }, ker
 }
 
 export function exportFiles(d: Design, p: Project): ExportFile[] {
-  if (d.stage < 4) throw new Error('Export needs the design built through step 4.');
+  if (d.stage < 5) throw new Error('Export needs the design built through step 5.');
   const files: ExportFile[] = [];
   const stock = (id: string) => p.materials.stock.find((s) => s.id === id);
   let n = 0;

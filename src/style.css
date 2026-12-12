@@ -567,3 +567,27 @@ button.linkish {
   cursor: pointer;
   font: inherit;
 }
+table.palette {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 4px 0 6px;
+}
+table.palette td {
+  padding: 2px 3px;
+}
+table.palette td.grow input {
+  width: 100%;
+}
+table.palette td.num {
+  white-space: nowrap;
+  text-align: right;
+}
+table.palette input[type='color'] {
+  width: 28px;
+  height: 22px;
+  padding: 0;
+}
+table.palette tr.off input[type='color'],
+table.palette tr.off td.grow input {
+  opacity: 0.45;
+}

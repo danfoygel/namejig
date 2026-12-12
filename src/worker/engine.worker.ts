@@ -35,7 +35,7 @@ async function run(msg: WorkerIn) {
   try {
     // Exports always use the full, certified design.
     const fast = msg.type === 'compute' && !!msg.fast;
-    const stage: Step = msg.type === 'compute' ? msg.stage : msg.type === 'trial' ? 3 : 4;
+    const stage: Step = msg.type === 'compute' ? msg.stage : msg.type === 'trial' ? 3 : 5;
     const { ui: _ui, ...rest } = msg.project;
     const key = `${fast}|${stage}|${msg.project.ui.units}|${JSON.stringify(rest)}`;
     const t0 = performance.now();
