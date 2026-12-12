@@ -116,6 +116,18 @@ describe('pipeline', () => {
     expect(other.seg!.key).not.toBe(seg.key);
   });
 
+  it('puts each gap between letters on the cut list, cut from the L2 stock', async () => {
+    const p = defaultProject();
+    p.names = [{ text: 'Peggy Lee' }];
+    const d = await computeDesign(p, () => {});
+    expect(d.gaps.length).toBeGreaterThan(0);
+    const gapIds = d.gaps.map((_, i) => `G${i + 1}`);
+    for (const id of gapIds) expect(d.partIndex[id]).toMatchObject({ role: 'gap', label: `Gap ${id.slice(1)}` });
+    const l2 = d.nests.find((n) => n.stockId === p.materials.assign.L2)!;
+    const placed = l2.result.placements.map((pl) => pl.id);
+    for (const id of gapIds) expect(placed).toContain(id);
+  });
+
   for (const alg of ALGORITHMS)
     it(`certifies "Olivia" + "Max" with the ${alg} algorithm`, async () => {
       const p = defaultProject();

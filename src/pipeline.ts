@@ -78,7 +78,7 @@ export interface Design {
   frame: FrameGeom;
   /** parts of the L2 frame cut away because they would hang by a thin neck (left empty) */
   dropped: Shape[];
-  /** gaps between letters: islands cut from L2 stock and glued into the pocket (also in L2's region) */
+  /** gaps between letters: islands cut from L2 stock and glued into the pocket (parts G1, G2, …) */
   gaps: GapInfo[];
   partIndex: Record<string, Part>;
   coverSize: { w: number; h: number };
@@ -372,7 +372,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   const nests = cached(`nest|${pieceKey}|${JSON.stringify([col.colors, p.fit, p.materials, p.frame, p.engrave, sil.W, sil.H])}`, () => {
     const byStock = new Map<string, Part[]>();
     for (const part of parts) {
-      const sid = part.role === 'piece' ? col.colors[part.piece!] : a[part.role as keyof typeof a];
+      const sid = part.role === 'piece' ? col.colors[part.piece!] : a[(part.role === 'gap' ? 'L2' : part.role) as keyof typeof a];
       if (!sid) continue;
       if (!byStock.has(sid)) byStock.set(sid, []);
       byStock.get(sid)!.push(part);
@@ -387,7 +387,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
       const items = ps.map((part) => ({
         id: part.id,
         shape: offset(part.region, p.fit.kerf / 2),
-        rotations: part.role === 'piece' ? [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330] : [0, 90],
+        rotations: part.role === 'piece' || part.role === 'gap' ? [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330] : [0, 90],
       }));
       out.push({ stockId: sid, result: nest(items, [{ stockId: sid, w, h, qty: s.qty }], p.materials.spacing) });
     }
@@ -467,6 +467,14 @@ export function assemblyMap(d: Design, p: Project): string {
   out.push(`<rect x="${f(pad)}" y="${f(pad)}" width="${f(c.w)}" height="${f(c.h)}" fill="none" stroke="#999" stroke-width="0.3"/>`);
   const L2 = d.partIndex['L2'];
   out.push(`<path d="${sh(L2.region)}" fill="#eef4f8" fill-rule="evenodd" stroke="#888" stroke-width="0.3"/>`);
+  // gaps between letters, numbered as on the cut sheets (G1, G2, …)
+  d.gaps.forEach((g, i) => {
+    out.push(`<path d="${sh([g.shape])}" fill="#c4d7e6" stroke="#3d6a8e" stroke-width="0.25"/>`);
+    const bb = shapesBBox([g.shape]);
+    out.push(
+      `<text x="${f((bb.minX + bb.maxX) / 2 + tx)}" y="${f((bb.minY + bb.maxY) / 2 + ty)}" font-size="2.2" text-anchor="middle" dominant-baseline="middle" font-family="sans-serif" fill="#3d6a8e">G${i + 1}</text>`,
+    );
+  });
   d.pieces.forEach((pc, i) => {
     out.push(`<path d="${sh([pc.shape])}" fill="${color(pc.color)}" fill-opacity="0.85" stroke="#222" stroke-width="0.25"/>`);
     const bb = shapesBBox([pc.shape]);

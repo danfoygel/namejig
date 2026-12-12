@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultProject } from '../src/model';
-import { buildL2 } from '../src/geom/frame';
+import { buildFrame, buildL2 } from '../src/geom/frame';
 import { betweenLetterGaps, gapIslands } from '../src/geom/gaps';
 import { difference, intersect, offset, rect, shapesArea, union } from '../src/geom/clip';
 import { extractJoints } from '../src/geom/piecing/joints';
@@ -31,7 +31,11 @@ describe('gaps between letters', () => {
     expect(g.h).toBeCloseTo(24 - 2 * p.fit.pocketGap, 1);
     expect(g.neck).toBeNull();
     expect(g.thick).toBeCloseTo(24 - 2 * p.fit.pocketGap, 1);
-    expect(l2.region).toContain(g.shape);
+    // it is a part of its own on the cut list, cut from the L2 stock; the frame is just the frame
+    expect(l2.region).not.toContain(g.shape);
+    const parts = buildFrame(p, 100, 60, sil, [], l2).parts;
+    const gap = parts.find((x) => x.role === 'gap');
+    expect(gap).toMatchObject({ id: 'G1', label: 'Gap 1', region: [g.shape] });
   });
 
   it('glues in a part of the frame cut off between two letters, but not one in a bay of one letter', () => {
@@ -49,7 +53,7 @@ describe('gaps between letters', () => {
     expect(g.w).toBeGreaterThan(29);
     expect(g.h).toBeCloseTo(20 - 2 * p.fit.pocketGap, 1);
     // it is cut apart from the frame
-    expect(shapesArea(intersect([g.shape], offset(two.region.filter((s) => s !== g.shape), p.fit.pocketGap - 0.01)))).toBeLessThan(1e-3);
+    expect(shapesArea(intersect([g.shape], offset(two.region, p.fit.pocketGap - 0.01)))).toBeLessThan(1e-3);
   });
 
   it('finds the narrowest neck of a gap and where it is', () => {

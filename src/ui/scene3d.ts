@@ -226,7 +226,8 @@ export function createScene(host: HTMLElement, init: SceneOpts): AcrylicScene {
     for (const id of ['s3c-left', 's3c-right', 's3c-top']) back.add(clearSlab(part(id), t1, 1));
 
     const mid = layer(t1, 0);
-    mid.add(clearSlab(part('L2'), t2, 2));
+    // the L2 frame and the gaps between letters glued into its pocket
+    mid.add(clearSlab([...part('L2'), ...d.gaps.map((g) => g.shape)], t2, 2));
     for (const id of ['s3b-left', 's3b-right', 's3b-top']) mid.add(clearSlab(part(id), t2, 2));
     for (const pc of d.pieces) {
       const st = stock(pc.color);

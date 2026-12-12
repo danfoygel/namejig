@@ -5,6 +5,7 @@ import type { Connected, Design } from '../pipeline';
 import type { Project } from '../model';
 import type { Pt, Shape } from '../geom/types';
 import { applyPlacement } from '../geom/nest';
+import { interiorPoint } from '../geom/connect';
 import { P, lineD, bboxOf } from './svg';
 import { fmtLen } from './controls';
 import { LetterEditor, editCounts, justDragged, letterReshaped, resetShape, sendTo, type LetterRef } from './LetterEditor';
@@ -52,11 +53,10 @@ function Backdrop({ d }: { d: Design }) {
   );
 }
 
-/** L2's frame: its region less the gap islands glued into the pocket (which come last). */
-function l2Frame(d: Design): Shape[] {
-  const r = part(d, 'L2');
-  return r.slice(0, r.length - (d.gaps?.length ?? 0));
-}
+/** L2's frame (without the gaps between letters). */
+const l2Frame = (d: Design): Shape[] => part(d, 'L2');
+/** All of the L2 layer as assembled: the frame and the gaps glued into its pocket. */
+const l2Layer = (d: Design): Shape[] => [...part(d, 'L2'), ...(d.gaps ?? []).map((g) => g.shape)];
 
 /** Gaps between letters: L2 stock cut out and glued into the pocket, drawn solid with a dashed cut line. */
 function Gaps({ d }: { d: Design }) {
@@ -79,7 +79,7 @@ function Gaps({ d }: { d: Design }) {
           onMouseEnter={() => (hoverGap.value = i)}
           onMouseLeave={() => (hoverGap.value = -1)}
         >
-          <title>Gap between letters: cut from the L2 sheet and glued into the pocket</title>
+          <title>Gap {i + 1} between letters: cut from the L2 sheet and glued into the pocket</title>
         </P>
       ))}
     </>
@@ -94,7 +94,7 @@ function gapStatus(d: Design) {
   if (!g) return null;
   return (
     <b class="hoverdims">
-      Gap between letters: {fmtLen(g.w)} × {fmtLen(g.h)} ·{' '}
+      Gap {hoverGap.value + 1} between letters: {fmtLen(g.w)} × {fmtLen(g.h)} ·{' '}
       {g.neck === null ? (
         `no neck, ${fmtLen(g.thick)} at its thickest`
       ) : (
@@ -599,7 +599,7 @@ export function SuncatcherView() {
           <path d={`M${h.x} ${h.y} L${c.x + c.w / 2} ${c.y - 55}`} stroke="#6b5b45" stroke-width="0.6" />
         ))}
         <rect x={c.x} y={c.y} width={c.w} height={c.h} fill="#fff" fill-opacity="0.08" stroke="#fff" stroke-opacity="0.8" stroke-width="0.5" rx="0.6" />
-        <P shapes={part(d, 'L2')} fill="#fff" fill-opacity="0.12" stroke="#fff" stroke-opacity="0.7" stroke-width="0.35" />
+        <P shapes={l2Layer(d)} fill="#fff" fill-opacity="0.12" stroke="#fff" stroke-opacity="0.7" stroke-width="0.35" />
         <g filter="url(#glow)">
           {d.pieces.map((pc) => (
             <P shapes={[pc.shape]} fill={stockColor(p, pc.color)} fill-opacity="0.72" stroke="#fff" stroke-opacity="0.55" stroke-width="0.25" />
@@ -677,7 +677,7 @@ export function LayersView() {
       label: 'Middle plane: L2 frame + pieces + 3b strips',
       draw: (
         <>
-          <P shapes={part(d, 'L2')} fill="#dfeaf0" fill-opacity="0.85" stroke="#567" stroke-width="0.4" />
+          <P shapes={l2Layer(d)} fill="#dfeaf0" fill-opacity="0.85" stroke="#567" stroke-width="0.4" />
           {d.pieces.map((pc) => (
             <P shapes={[pc.shape]} fill={stockColor(p, pc.color)} stroke="#333" stroke-width="0.3" />
           ))}
@@ -736,6 +736,32 @@ export function SheetsView() {
                   const pt = d.partIndex[pl.id];
                   const tf = (q: { x: number; y: number }) => applyPlacement(q, pl);
                   const shp = pt.region.map((s) => ({ outer: s.outer.map(tf), holes: s.holes.map((h) => h.map(tf)) }));
+                  if (pt.role === 'gap') {
+                    // a gap between letters: as on the design, labelled so it can be found and glued in
+                    const at = interiorPoint(shp[0]);
+                    return (
+                      <>
+                        <P shapes={shp} fill={GAP_FILL} stroke={GAP_LINE} stroke-width="0.35">
+                          <title>{pt.label} between letters: glue into the pocket where the design shows it</title>
+                        </P>
+                        <text
+                          x={at.x}
+                          y={at.y}
+                          font-size="2.6"
+                          font-weight="700"
+                          text-anchor="middle"
+                          dominant-baseline="middle"
+                          fill={GAP_LINE}
+                          stroke="#fff"
+                          stroke-width="0.6"
+                          paint-order="stroke"
+                          pointer-events="none"
+                        >
+                          G{pl.id.slice(1)}
+                        </text>
+                      </>
+                    );
+                  }
                   return <P shapes={shp} fill={st?.clear ? '#cfe0ea' : st?.color} fill-opacity="0.85" stroke="#222" stroke-width="0.35" />;
                 })}
               </svg>
