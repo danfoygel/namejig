@@ -6,6 +6,7 @@ import { minKnobJoint } from '../geom/piecing/knobs';
 import type { Project } from '../model';
 import type { Pt, Shape } from '../geom/types';
 import { applyPlacement } from '../geom/nest';
+import { polyLen } from '../geom/piecing/joints';
 import { interiorPoint } from '../geom/connect';
 import { P, lineD, bboxOf } from './svg';
 import { fmtLen } from './controls';
@@ -407,10 +408,12 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
   const knobs = mode !== 'colours';
   const colours = mode !== 'connectors' && !!d.minColors;
   const clash = colours ? [...new Set(d.colorConflicts.flat())] : [];
+  // the sidebar's highlight checkboxes are in step 3 only: later steps that reuse this view don't show their highlights
+  const step3 = mode === 'connectors';
   // joints too short for any knob (the length the sidebar shows), when that highlight is on
-  const shortCuts = knobs && showShortJoints.value ? r.shortCuts : [];
+  const shortCuts = step3 && showShortJoints.value ? r.shortCuts : [];
   // pieces whose narrowest neck is under the sidebar's threshold, when that highlight is on
-  const thin = knobs ? [...thinNecks(r.necks)] : [];
+  const thin = step3 ? [...thinNecks(r.necks)] : [];
   // fade the pieces while a problem overlay is on, so the highlights stand out
   const dim =
     (knobs && ((showFailed && noKnob > 0) || (showLock && lockPieces.length > 0) || shortCuts.length > 0 || thin.length > 0)) || (showClash && clash.length > 0);
@@ -441,7 +444,7 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
   const hb = hover >= 0 && d.pieces[hover] ? bboxOf([d.pieces[hover].shape]) : null;
   // the hovered piece's narrowest neck, shown with the connectors (steps 3 and 5)
   const hn = knobs && hb ? r.necks[hover] : null;
-  const neckColor = (n: number) => (showThinNecks.value && n < thinNeckMin.value ? THIN_NECK : NECK);
+  const neckColor = (n: number) => (step3 && showThinNecks.value && n < thinNeckMin.value ? THIN_NECK : NECK);
   const fs = d.frame.cover.w / 60;
   return (
     <div class="viewwrap">
@@ -457,7 +460,7 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
           color={FAILED}
           count={noKnob}
           label={r.failedCuts.length ? `${noKnob} · ${r.failedCuts.length} failed` : undefined}
-          title={`Every joint without a knob. Ringed: ${r.failedCuts.length} long enough to need a unique locking knob, but none fits. Thin: ${r.plainCuts.length} cuts that are allowed to stay plain (too short for a knob, between two words, or accepted because every piece is still locked).`}
+          title={`Every joint without a knob (hover one for its length). Thick: ${r.failedCuts.length} long enough to need a unique locking knob, but none fits. Thin: ${r.plainCuts.length} cuts that are allowed to stay plain (too short for a knob, between two words, or accepted because every piece is still locked).`}
         >
           no-knob joints
         </Toggle>
@@ -592,15 +595,44 @@ function Toggle(props: { on: boolean; set: (v: boolean) => void; color: string; 
   );
 }
 
-/** A joint's cut drawn thick, ringed at its midpoint so short ones stay easy to spot. */
+/** A joint's cut drawn thick; hover it for its length. */
 function JointMark({ pts, color }: { pts: Pt[]; color: string }) {
+  const [hot, setHot] = useState(false);
+  const d = design.value;
   const m = pts[Math.floor(pts.length / 2)];
+  const fs = d ? d.frame.cover.w / 60 : 4;
   return (
     <>
-      <path d={lineD(pts)} stroke="#fff" stroke-width="2.6" stroke-linecap="round" fill="none" />
-      <path d={lineD(pts)} stroke={color} stroke-width="1.6" stroke-linecap="round" fill="none" />
-      {m && <circle cx={m.x} cy={m.y} r="3.5" fill="none" stroke="#fff" stroke-width="1.6" />}
-      {m && <circle cx={m.x} cy={m.y} r="3.5" fill="none" stroke={color} stroke-width="0.8" />}
+      <path d={lineD(pts)} stroke="#fff" stroke-width={hot ? 3.4 : 2.6} stroke-linecap="round" fill="none" />
+      <path d={lineD(pts)} stroke={color} stroke-width={hot ? 2.4 : 1.6} stroke-linecap="round" fill="none" />
+      {/* a wider, invisible line to catch the pointer (the overlay group around it ignores the pointer) */}
+      <path
+        d={lineD(pts)}
+        stroke="transparent"
+        stroke-width="4"
+        stroke-linecap="round"
+        fill="none"
+        pointer-events="stroke"
+        onMouseEnter={() => setHot(true)}
+        onMouseLeave={() => setHot(false)}
+      />
+      {hot && m && (
+        <text
+          x={m.x}
+          y={m.y - fs * 0.9}
+          font-size={fs}
+          font-weight="600"
+          text-anchor="middle"
+          fill="#111"
+          stroke="#fff"
+          stroke-width={fs * 0.25}
+          stroke-linejoin="round"
+          paint-order="stroke"
+          pointer-events="none"
+        >
+          {fmtLen(polyLen(pts))}
+        </text>
+      )}
     </>
   );
 }
