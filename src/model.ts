@@ -3,6 +3,9 @@ export type Algorithm = 'letter' | 'stroke' | 'grid' | 'voronoi';
 export type SizingMode = 'width' | 'capHeight' | 'panel';
 export type Arrangement = 'center' | 'left' | 'right' | 'stagger' | 'cascade';
 
+/** The design steps, walked in order: 1 names & font, 2 pieces, 3 connectors, 4 frame & export. */
+export type Step = 1 | 2 | 3 | 4;
+
 export interface NameEntry {
   text: string;
 }
@@ -54,7 +57,7 @@ export interface Project {
   /**
    * splitWords: lay out pieces for each word on its own, so no piece crosses from one word into another.
    * lockMargin: how much wider a knob's head must be than its neck (mm), so it can't pull out.
-   * layout: which partition of the names to build (0 = the seed as is); "Try again" steps it.
+   * layout: which connector attempt to build on the step-2 pieces (0 = the first); "Try again" steps it.
    * pieceSize: target piece size for the whole design (mm, approx. square-root of piece area).
    */
   piecing: { algorithm: Algorithm; seed: number; pieceSize: number; minNeck: number; minWall: number; lockMargin: number; splitWords: boolean; layout: number };
@@ -69,7 +72,8 @@ export interface Project {
     spacing: number;
   };
   engrave: EngraveText[];
-  ui: { units: 'in' | 'mm' };
+  /** step: the step on screen; reached: the furthest step the user has walked to since its inputs last changed */
+  ui: { units: 'in' | 'mm'; step: Step; reached: Step };
 }
 
 const IN = 25.4;
@@ -112,7 +116,7 @@ export function defaultProject(): Project {
       spacing: 1.5,
     },
     engrave: [{ text: '', size: 0.25 * IN, where: 'bottom' }],
-    ui: { units: 'in' },
+    ui: { units: 'in', step: 1, reached: 1 },
   };
 }
 

@@ -94,18 +94,89 @@ header h1 {
   font-size: 12px;
   white-space: nowrap;
 }
-.fasttoggle {
-  font-size: 12px;
-  white-space: nowrap;
-  padding: 3px 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  cursor: pointer;
-  user-select: none;
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 2px;
 }
-.fasttoggle.on {
-  background: #fff4cc;
-  border-color: #e0b400;
+.stepper button {
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 16px;
+  padding: 3px 10px 3px 4px;
+  white-space: nowrap;
+}
+.stepper button.active {
+  background: #e7eef8;
+  border-color: #c4d4ee;
+  color: var(--accent);
+  font-weight: 600;
+}
+.stepbadge {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  line-height: 18px;
+  border-radius: 50%;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  background: #e3e8ed;
+  color: var(--muted);
+  margin-right: 2px;
+}
+.stepper button.active .stepbadge {
+  background: var(--accent);
+  color: #fff;
+}
+.stepper button.done .stepbadge {
+  background: #d3ebdc;
+  color: var(--ok);
+}
+.steparrow {
+  color: #b5bec7;
+}
+.stephead {
+  padding: 10px 12px 6px;
+  border-bottom: 1px solid var(--line);
+}
+.stephead h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.stephead p {
+  margin: 4px 0 0;
+}
+.stepnum {
+  font-size: 11px;
+  color: var(--accent);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.stepnav {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  margin-top: auto;
+}
+.viewtabs {
+  padding: 6px 12px 0;
+}
+.connsum {
+  padding: 6px 8px;
+  border-radius: 6px;
+  margin-bottom: 6px;
+  background: #fff8ec;
+  border: 1px solid #f0d9b0;
+}
+.connsum.ok {
+  background: #eef8f1;
+  border-color: #bfe2cb;
 }
 .ok {
   color: var(--ok);
@@ -149,7 +220,11 @@ main {
   overflow-y: auto;
   background: var(--panel);
   border-right: 1px solid var(--line);
-  padding-bottom: 40px;
+  display: flex;
+  flex-direction: column;
+}
+.sidebar > * {
+  flex: none;
 }
 .sec h3 {
   margin: 0;
