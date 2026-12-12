@@ -196,6 +196,56 @@ function engraveShapes(font: LoadedFont, p: Project, W: number, H: number): Shap
   return out;
 }
 
+/** The pairs of names (as in `name`, layout order) whose pieces touch, each once. */
+function nameEdges(name: number[], edges: [number, number][]): [number, number][] {
+  const seen = new Map<string, [number, number]>();
+  for (const [a, b] of edges) {
+    const x = Math.min(name[a], name[b]),
+      y = Math.max(name[a], name[b]);
+    if (x !== y) seen.set(`${x}|${y}`, [x, y]);
+  }
+  return [...seen.values()];
+}
+
+/**
+ * Single colour mode: one colour per name (layout order, `offers[k]` the colours ticked for it), every
+ * piece of a name taking it. Names get different colours wherever there are enough, touching names
+ * first. A name's colour set by hand is the override of any of its pieces. `conflicts` are touching
+ * pieces of different names that share a colour; `shared` the pairs of names that share one at all
+ * (their connectors were not proved against each other).
+ */
+export function colorNames(
+  name: number[],
+  edges: [number, number][],
+  palette: string[],
+  seed: number,
+  overrides: Record<string, string>,
+  offers: string[][],
+): { colors: string[]; conflicts: [number, number][]; shared: [number, number][] } {
+  const n = name.length ? Math.max(...name) + 1 : 0;
+  const ov: Record<string, string> = {};
+  for (const [k, v] of Object.entries(overrides)) {
+    const m = name[Number(k)];
+    if (m !== undefined && !(String(m) in ov)) ov[String(m)] = v;
+  }
+  const allowed = Array.from({ length: n }, (_, k) => offers[k] ?? palette);
+  const touch = nameEdges(name, edges);
+  const all: [number, number][] = [];
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) all.push([a, b]);
+  const clashes = (c: string[]) => touch.filter(([a, b]) => c[a] && c[a] === c[b]).length;
+  // every name apart if the colours allow; if they don't, at least the touching ones
+  let nc = colorPieces(n, all, palette, seed, ov, allowed).colors;
+  if (clashes(nc)) {
+    const t = colorPieces(n, touch, palette, seed, ov, allowed).colors;
+    if (clashes(t) < clashes(nc)) nc = t;
+  }
+  const colors = name.map((m) => nc[m] ?? '');
+  const conflicts = edges.filter(([a, b]) => a !== b && name[a] !== name[b] && colors[a] && colors[a] === colors[b]);
+  const present = new Set(name);
+  const shared = all.filter(([a, b]) => present.has(a) && present.has(b) && nc[a] && nc[a] === nc[b]);
+  return { colors, conflicts, shared };
+}
+
 /** Marks the warning about thin-necked L2 parts, so the UI can offer to highlight them. */
 export const DROPPED_NOTE = 'would hang by a neck';
 
@@ -241,9 +291,10 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   const offers = named.map((i) => nameColors(p, i));
   if (palette.length)
     for (const [k, i] of named.entries()) if (!offers[k].length) errors.push(`No colour is ticked for “${p.names[i].text.trim()}” (step 4).`);
+  // each word in its own colour; in single colour mode, each name in its own
   const words: WordView[] = sil.words.map((w, i) => {
     const mine = offers[w.name] ?? palette;
-    return { ...w, color: mine[i % Math.max(1, mine.length)] ?? '' };
+    return { ...w, color: mine[(p.singleColor ? w.name : i) % Math.max(1, mine.length)] ?? '' };
   });
 
   const engrave = engraveShapes(font, p, sil.W, sil.H);
@@ -286,12 +337,12 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   const voidKey = [...voids, ...walls].map((v) => [Math.round(shapeArea(v)), shapesBBox([v])]);
   const silKey = JSON.stringify([sil.shapes.length, sil.W, sil.H, shapesBBox(sil.shapes), p.names, p.font, p.tracking, p.arrangement, p.lineOverlap, p.slideNames, p.sizing, p.margins, voidKey, editsKey(p)]);
   const { algorithm, seed, pieceSize, splitWords, minNeck } = p.piecing;
-  const segKey = JSON.stringify([silKey, algorithm, seed, pieceSize, splitWords, minNeck]);
+  const segKey = JSON.stringify([silKey, algorithm, seed, pieceSize, splitWords, minNeck, p.singleColor]);
   progress('Cutting into pieces', 0);
   const cut = cached(`seg|${segKey}`, () => segment(sil, p));
   const cutKey = hash(segKey);
   const pairs = p.piecing.mergeKey === cutKey ? p.piecing.merges : [];
-  const hand = cached(`segm|${segKey}|${JSON.stringify(pairs)}`, () => mergeSegments(cut, sil, pairs));
+  const hand = cached(`segm|${segKey}|${JSON.stringify(pairs)}`, () => mergeSegments(cut, sil, pairs, p.singleColor));
   const seg = hand.seg;
   const segEdges = seg.adj.joints.map((j) => [j.a, j.b] as [number, number]);
   const neighbors: number[][] = seg.raw.map(() => []);
@@ -366,11 +417,25 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
 
   // ---------- step 4: colours ----------
   const overrides = p.colors.overrideKey === hash(pieceKey) ? p.colors.overrides : {};
-  const col = colorPieces(pr.pieces.length, edges, palette, p.colors.seed, overrides, pr.name.map((k) => offers[k] ?? palette));
-  const need = cached(`mincol|${pieceKey}`, () => minColors(pr.pieces.length, edges));
+  const col = p.singleColor
+    ? colorNames(pr.name, edges, palette, p.colors.seed, overrides, offers)
+    : { ...colorPieces(pr.pieces.length, edges, palette, p.colors.seed, overrides, pr.name.map((k) => offers[k] ?? palette)), shared: [] as [number, number][] };
+  const need = cached(`mincol|${pieceKey}|${p.singleColor}`, () => (p.singleColor ? minColors(named.length, nameEdges(pr.name, edges)) : minColors(pr.pieces.length, edges)));
   // names with fewer colours ticked than the layout needs, if any (their pieces' neighbours may match)
   const few = named.filter((_, k) => offers[k].length && offers[k].length < need.k).map((i) => `“${p.names[i].text.trim()}”`);
-  if (col.conflicts.length)
+  if (p.singleColor) {
+    const clash = new Set(col.conflicts.map(([a, b]) => `${pr.name[a]}|${pr.name[b]}`)).size;
+    const label = (k: number) => `“${p.names[named[k]]?.text.trim()}”`;
+    if (clash)
+      warnings.push(
+        `${clash} pair(s) of touching names share a colour.` +
+          (palette.length && palette.length < need.k ? ` These names need ${need.k} piece colours and only ${palette.length} are marked “for pieces”.` : ' Tick other colours for them in step 4.'),
+      );
+    if (col.shared.length)
+      warnings.push(
+        `${col.shared.map(([a, b]) => `${label(a)} and ${label(b)}`).join(', ')} share a colour: their connectors were proved unique within each name, not against each other, so a piece of one could fit a piece of the other. Give them different colours in step 4.`,
+      );
+  } else if (col.conflicts.length)
     warnings.push(
       `${col.conflicts.length} pair(s) of neighbouring pieces share a colour.` +
         (palette.length && palette.length < need.k

@@ -324,8 +324,11 @@ export function SegmentsView() {
   // joints too short for any knob (the length the sidebar shows), when that highlight is on
   const minJoint = minKnobJoint({ minNeck: project.value.piecing.minNeck, minWall: project.value.piecing.minWall, lockMargin: project.value.piecing.lockMargin });
   const shortCuts = showShortJoints.value ? seg.joints.filter((j) => j.length < minJoint).map((j) => j.pts) : [];
+  // pieces the selected one may merge with: its neighbours (of its own name, in single colour mode)
+  const sameName = (a: number, b: number) => !project.value.singleColor || seg.pieces[a].name === seg.pieces[b].name;
+  const near = sel >= 0 ? seg.neighbors[sel].filter((j) => sameName(sel, j)) : [];
   const click = (i: number) => {
-    if (sel < 0 || sel === i || !seg.neighbors[sel].includes(i)) return setSel(sel === i ? -1 : i);
+    if (sel < 0 || sel === i || !near.includes(i)) return setSel(sel === i ? -1 : i);
     const pair: [number, number] = [seg.members[sel][0], seg.members[i][0]];
     setSel(-1);
     update((q) => {
@@ -366,7 +369,7 @@ export function SegmentsView() {
           nums={nums}
           onClick={click}
           sel={sel}
-          near={sel >= 0 ? seg.neighbors[sel] : []}
+          near={near}
           dim={small.length > 0 || shortCuts.length > 0}
         />
         {/* where pieces were merged by hand: the cuts that are gone */}
@@ -417,12 +420,14 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
   // fade the pieces while a problem overlay is on, so the highlights stand out
   const dim =
     (knobs && ((showFailed && noKnob > 0) || (showLock && lockPieces.length > 0) || shortCuts.length > 0 || thin.length > 0)) || (showClash && clash.length > 0);
-  // step through the colours of the piece's name that none of its neighbours wear (all of them if every one is taken)
+  // step through the colours of the piece's name that none of its neighbours wear (all of them if every one is taken);
+  // in single colour mode the whole name changes, through the colours no other name wears
   const cycle = (i: number) => {
-    const palette = nameColors(p, laidOutNames(p)[d.pieces[i].name] ?? -1);
+    const name = d.pieces[i].name;
+    const palette = nameColors(p, laidOutNames(p)[name] ?? -1);
     if (!palette.length) return;
     const cur = d.pieces[i].color;
-    const taken = new Set(r.neighbors[i].map((j) => d.pieces[j].color));
+    const taken = new Set(p.singleColor ? d.pieces.filter((pc) => pc.name !== name).map((pc) => pc.color) : r.neighbors[i].map((j) => d.pieces[j].color));
     const free = palette.filter((c) => !taken.has(c));
     const ring = free.length ? free : palette;
     const at = palette.indexOf(cur);
@@ -437,7 +442,8 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
     if (next === cur) return;
     // pin every piece to the colour it shows now, so the click changes this piece and nothing else
     update((q) => {
-      q.colors.overrides = Object.fromEntries(d.pieces.map((pc, k) => [String(k), k === i ? next : pc.color]));
+      const mine = (k: number) => (p.singleColor ? d.pieces[k].name === name : k === i);
+      q.colors.overrides = Object.fromEntries(d.pieces.map((pc, k) => [String(k), mine(k) ? next : pc.color]));
       q.colors.overrideKey = d.pieceKey;
     });
   };
@@ -916,6 +922,9 @@ export function ProofView() {
         <li>
           Proved at run time: {pr.jointPairs} cut pairs ({pr.jointByInvariant} by invariants, {pr.jointByBnb} by branch-and-bound) and {pr.chiralChecked} self-flip checks.
         </li>
+        {project.value.singleColor && (
+          <li>Single colour mode: each cut is proved against the cuts that share a name with it, not against other names' cuts (their colours tell the names apart).</li>
+        )}
         <li>
           Branch-and-bound evaluations: {pr.evals.toLocaleString()} · candidate cuts tried: {pr.redraws} · attempt {(pr.variant ?? 0) + 1} · merge rounds {pr.merges}
         </li>

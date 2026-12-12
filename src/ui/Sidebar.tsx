@@ -117,6 +117,13 @@ function NamesStep() {
         >
           + Add name
         </button>
+        <label
+          class="field check"
+          title="Every piece of a name is cut from the same colour. Pieces never cross from one name into another, cuts between names carry knobs, and each cut only has to differ from the other cuts of its own name(s), so more joints get a knob."
+        >
+          <input type="checkbox" checked={p.singleColor} onChange={() => update((q) => void (q.singleColor = !q.singleColor))} />
+          Single colour per name
+        </label>
         {d && d.arrangementThumbs.length > 0 && (
           <>
             <div class="label">Arrangement</div>
@@ -249,7 +256,7 @@ function PiecesStep() {
             ))}
           </div>
         )}
-        <label class="field check" title="Piece each word on its own, so no piece crosses from one word into another (names on separate lines are separate words). Cuts between words carry no knob. Touching pieces in different words still get different colours.">
+        <label class="field check" title="Piece each word on its own, so no piece crosses from one word into another (names on separate lines are separate words). Cuts between words carry no knob (except in single colour mode). Touching pieces in different words still get different colours.">
           <input
             type="checkbox"
             checked={p.piecing.splitWords}
@@ -362,6 +369,7 @@ function ColoursStep() {
       <Section title="Colours on offer" open>
         <div class="muted small">
           Each colour is a sheet of tinted acrylic. Untick a colour to leave it out{multi ? ' of that name' : ''}; sheet sizes and thickness are set in step 5.
+          {p.singleColor && ` Single colour mode: each name is all one colour, picked from the ones ticked for it${multi ? ', different from the other names where possible' : ''}.`}
         </div>
         <table class="palette">
           {multi && (
@@ -436,7 +444,11 @@ function ColoursStep() {
             Clear my changes
           </button>
         </div>
-        <div class="muted small">Re-colour deals all the colours out again (dropping your changes) so no two touching pieces match. Click a piece in the view to cycle it through the colours its neighbours aren’t using; nothing else changes.</div>
+        <div class="muted small">
+          {p.singleColor
+            ? 'Re-colour deals the colours out to the names again (dropping your changes). Click a piece in the view to cycle its whole name through the colours no other name is using; nothing else changes.'
+            : 'Re-colour deals all the colours out again (dropping your changes) so no two touching pieces match. Click a piece in the view to cycle it through the colours its neighbours aren’t using; nothing else changes.'}
+        </div>
       </Section>
     </>
   );
@@ -674,7 +686,8 @@ function MinColorsNote() {
   // names with fewer colours ticked than that: some of their neighbouring pieces may have to match
   const few = laidOutNames(p)
     .map((i) => ({ name: p.names[i].text.trim(), n: nameColors(p, i).length }))
-    .filter((x) => x.n < k);
+    // single colour mode: a name wears one colour, so any one ticked is enough
+    .filter((x) => !p.singleColor && x.n < k);
   return (
     <div class={`mincolors ${have < k || few.length ? 'short' : ''}`}>
       <div>
@@ -683,7 +696,7 @@ function MinColorsNote() {
           {exact ? '' : 'at most '}
           {k}
         </b>{' '}
-        colour{k === 1 ? '' : 's'} so touching pieces always differ.
+        colour{k === 1 ? '' : 's'} so touching {p.singleColor ? 'names' : 'pieces'} always differ.
       </div>
       <div class="muted small">
         {have < k
