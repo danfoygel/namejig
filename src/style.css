@@ -548,6 +548,25 @@ table.stock input[type='checkbox'] {
   stroke-width: 2;
   fill-opacity: 1;
 }
+.scatter .dot.small {
+  stroke: #e53935;
+  stroke-width: 1.75;
+}
+.scatter .smallzone {
+  fill-opacity: 0.08;
+  stroke-opacity: 0.5;
+  stroke-dasharray: 3 2;
+}
+.smallpieces {
+  margin-top: 6px;
+  line-height: 1.7;
+}
+.smallpieces input[type='number'] {
+  width: 64px;
+}
+.nowrap {
+  white-space: nowrap;
+}
 .scatter .avgmark rect {
   fill: #111;
   stroke: #fff;

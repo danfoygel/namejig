@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AcrylicScene } from './scene3d';
-import { design, hoverGap, hoverPiece, project, showDropped, showShortJoints, status, update, view, type View } from '../state';
+import { design, hoverGap, hoverPiece, project, showDropped, showShortJoints, smallPieces, status, update, view, type View } from '../state';
 import type { Connected, Design } from '../pipeline';
 import type { Project } from '../model';
 import type { Pt, Shape } from '../geom/types';
@@ -312,6 +312,8 @@ export function SegmentsView() {
   if (!seg) return <Building />;
   const hover = hoverPiece.value;
   const hb = hover >= 0 && seg.pieces[hover] ? bboxOf([seg.pieces[hover].shape]) : null;
+  // pieces under the sidebar's small-piece threshold, when that highlight is on
+  const small = [...smallPieces(seg.pieces.map((pc) => bboxOf([pc.shape])))];
   const click = (i: number) => {
     if (sel < 0 || sel === i || !seg.neighbors[sel].includes(i)) return setSel(sel === i ? -1 : i);
     const pair: [number, number] = [seg.members[sel][0], seg.members[i][0]];
@@ -355,9 +357,16 @@ export function SegmentsView() {
           onClick={click}
           sel={sel}
           near={sel >= 0 ? seg.neighbors[sel] : []}
+          dim={small.length > 0}
         />
         {/* where pieces were merged by hand: the cuts that are gone */}
         <P shapes={seg.seams} fill="none" stroke="#fff" stroke-width="0.35" stroke-opacity="0.9" stroke-dasharray="0.8 0.8" pointer-events="none" />
+        {small.length > 0 && (
+          <g pointer-events="none">
+            <P shapes={small.map((i) => seg.pieces[i].shape)} fill={SMALL_PIECE} fill-opacity="0.35" stroke="#fff" stroke-width="1.4" />
+            <P shapes={small.map((i) => seg.pieces[i].shape)} fill="none" stroke={SMALL_PIECE} stroke-width="0.7" />
+          </g>
+        )}
         <Overlay d={d} />
       </svg>
     </div>
@@ -518,6 +527,7 @@ const LOCK = '#f07800';
 const CLASH = '#e0004d';
 const PREMERGE = '#1f5fd6';
 export const DROPPED = '#8e24aa';
+export const SMALL_PIECE = '#e53935';
 // design view: the L2 frame is solid; the empty spaces in it are hatched
 const L2_FILL = '#dde7ee';
 const EMPTY_BG = '#fbfcfd';
