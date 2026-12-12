@@ -26,10 +26,12 @@ export function pieceBasis(p: Project): string {
  * What each step decides: the inputs of steps 1..k. A change to step k's basis undoes the user's
  * walk past step k (they go forward again to see what it does to the later steps).
  */
-export function stepBasis(p: Project, k: 1 | 2 | 3): string {
+export function stepBasis(p: Project, k: 1 | 2 | 3 | 4): string {
   const { algorithm, seed, pieceSize, splitWords, minNeck, minWall, lockMargin, layout, merges } = p.piecing;
   const s1 = [p.names, p.font, p.tracking, p.letterEdits, p.arrangement, p.lineOverlap, p.slideNames, p.sizing, p.margins, minNeck, p.frame.holes];
   const s2 = [algorithm, seed, pieceSize, splitWords, merges];
   const s3 = [minWall, lockMargin, p.proof, layout];
-  return JSON.stringify(k === 1 ? s1 : k === 2 ? [s1, s2] : [s1, s2, s3]);
+  // the piece colours on offer, and how they are dealt out
+  const s4 = [p.colors, p.materials.stock.filter((s) => s.forPieces).map((s) => [s.id, s.color])];
+  return JSON.stringify([s1, s2, s3, s4].slice(0, k));
 }

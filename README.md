@@ -8,12 +8,13 @@ Everything runs client-side; nothing is uploaded.
 
 ## Use
 
-The design is built in four steps, walked in order with **Next**:
+The design is built in five steps, walked in order with **Next**:
 
 1. **Names & font**: type one or more names, pick a font from the Google Fonts catalog, an arrangement and the size. Each word is shown in its own colour.
 2. **Pieces**: choose how the names are cut into pieces and how big they are. No connectors yet.
-3. **Connectors**: knobs go on every joint and are proved unique; joints that get none merge their pieces. Click pieces to change their colour; the **Proof** tab has the certificate.
-4. **Frame & export**: frame, fit, sheets and engraving, then export.
+3. **Connectors**: knobs go on every joint and are proved unique; joints that get none merge their pieces. The **Proof** tab has the certificate.
+4. **Colours**: pick the acrylic colours on offer; pieces are coloured so touching ones differ. Click a piece to change its colour.
+5. **Frame & export**: frame, fit, sheets and engraving, then export.
 
 - **Export SVGs** gives one SVG per stock sheet, plus an assembly map and project.json.
   - Colours: cut = black, engrave = blue, bend score = red.

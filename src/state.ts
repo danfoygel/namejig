@@ -44,7 +44,7 @@ export function update(f: (p: Project) => void) {
   // A change to anything the pieces depend on starts again from the first connector attempt.
   if (next.piecing.layout && next.piecing.layout === prev.piecing.layout && pieceBasis(next) !== pieceBasis(prev)) next.piecing.layout = 0;
   // A change to what step k decides takes the user back to step k: the later steps must be walked again.
-  for (const k of [1, 2, 3] as const)
+  for (const k of [1, 2, 3, 4] as const)
     if (next.ui.reached > k && stepBasis(next, k) !== stepBasis(prev, k)) {
       next.ui.reached = Math.max(k, next.ui.step) as Step;
       break;

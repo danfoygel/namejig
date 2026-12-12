@@ -83,7 +83,7 @@ export function PieceScatter() {
             cx={sx(b.w)}
             cy={sy(b.h)}
             r={hover === i ? 6 : 4}
-            fill={stockColor(p, pieces[i].color)}
+            fill={stockColor(p, p.ui.step >= 4 ? pieces[i].color : '')}
             onMouseEnter={() => (hoverPiece.value = i)}
             onMouseLeave={() => (hoverPiece.value = -1)}
           >

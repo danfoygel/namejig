@@ -9,7 +9,11 @@ import { P, lineD, bboxOf } from './svg';
 import { fmtLen } from './controls';
 import { LetterEditor, editCounts, justDragged, letterReshaped, resetShape, sendTo, type LetterRef } from './LetterEditor';
 
+/** Fill for pieces before they are coloured (steps 2 and 3). */
+export const UNCOLOURED = '#eadfc8';
+
 export function stockColor(p: Project, id: string): string {
+  if (!id) return UNCOLOURED;
   const s = p.materials.stock.find((x) => x.id === id);
   if (!s) return '#ccc';
   return s.clear ? '#dfeaf0' : s.color;
@@ -361,21 +365,29 @@ export function SegmentsView() {
 }
 
 /** Steps 3 and 4: the final pieces with their connectors, and what the connectors changed. */
-export function DesignView() {
+/**
+ * The final pieces. `connectors` (step 3): uncoloured, with what the connectors left undone.
+ * `colours` (step 4): coloured; click a piece to change its colour. `overview` (step 5): both.
+ */
+export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overview' }) {
   const d = design.value as Connected;
   const p = project.value;
   const [nums, setNums] = useState(false);
   const [showFailed, setShowFailed] = useState(false);
   const [showLock, setShowLock] = useState(false);
   const [showPremerge, setShowPremerge] = useState(false);
+  const [showClash, setShowClash] = useState(false);
   const r = d.pieceResult;
   const lockPieces = r.lock.movable;
   const noKnob = r.failedCuts.length + r.plainCuts.length;
   const merged = r.premerge.length - d.pieces.length;
+  const knobs = mode !== 'colours';
+  const colours = mode !== 'connectors' && !!d.minColors;
+  const clash = colours ? [...new Set(d.colorConflicts.flat())] : [];
   // joints too short for any knob (the length the sidebar shows), when that highlight is on
-  const shortCuts = showShortJoints.value ? r.shortCuts : [];
+  const shortCuts = knobs && showShortJoints.value ? r.shortCuts : [];
   // fade the pieces while a problem overlay is on, so the highlights stand out
-  const dim = (showFailed && noKnob > 0) || (showLock && lockPieces.length > 0) || shortCuts.length > 0;
+  const dim = (knobs && ((showFailed && noKnob > 0) || (showLock && lockPieces.length > 0) || shortCuts.length > 0)) || (showClash && clash.length > 0);
   const palette = p.materials.stock.filter((s) => s.forPieces).map((s) => s.id);
   const cycle = (i: number) => {
     const cur = d.pieces[i].color;
@@ -396,6 +408,8 @@ export function DesignView() {
         <label>
           <input type="checkbox" checked={nums} onChange={() => setNums(!nums)} /> piece numbers
         </label>
+        {knobs && (
+          <>
         <Toggle
           on={showFailed}
           set={setShowFailed}
@@ -418,35 +432,60 @@ export function DesignView() {
         >
           merged
         </Toggle>
+          </>
+        )}
+        {colours && (
+          <Toggle on={showClash} set={setShowClash} color={CLASH} count={clash.length} title="Touching pieces that share a colour">
+            same-colour neighbours
+          </Toggle>
+        )}
         <span class="muted">
           {d.pieces.length} pieces · {r.jointCount} joints ·{' '}
-          <span title="Fewest colours that keep every pair of touching pieces different, for this layout">
-            min {d.minColors.exact ? '' : '≤ '}
-            {d.minColors.k} colours
-          </span>{' '}
-          · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
+          {colours && d.minColors && (
+            <>
+              <span title="Fewest colours that keep every pair of touching pieces different, for this layout">
+                min {d.minColors.exact ? '' : '≤ '}
+                {d.minColors.k} colours
+              </span>{' '}
+              ·{' '}
+            </>
+          )}
+          L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
           {gapStatus(d) ??
             (hb ? (
               <b class="hoverdims">
                 Piece {hover + 1}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
               </b>
-            ) : (
+            ) : mode === 'colours' ? (
               'click a piece to change its colour'
+            ) : mode === 'connectors' ? (
+              'pieces are uncoloured until step 4'
+            ) : (
+              'hover a piece for its size'
             ))}
         </span>
       </div>
       <svg class="canvas" viewBox={coverBox(d)} preserveAspectRatio="xMidYMid meet">
         <Backdrop d={d} />
-        <Regions d={d} items={d.pieces.map((pc) => ({ shapes: [pc.shape], color: pc.color }))} nums={nums} onClick={cycle} dim={dim} />
+        <Regions
+          d={d}
+          items={d.pieces.map((pc) => ({ shapes: [pc.shape], color: colours ? pc.color : '' }))}
+          nums={nums}
+          onClick={mode === 'colours' ? cycle : undefined}
+          dim={dim}
+        />
         <Overlay d={d} />
         <g pointer-events="none">
-          {showPremerge && (
+          {showClash && clash.length > 0 && (
+            <P shapes={clash.map((i) => d.pieces[i].shape)} fill="none" stroke={CLASH} stroke-width="1" />
+          )}
+          {knobs && showPremerge && (
             <>
               <P shapes={r.premerge} fill="none" stroke="#fff" stroke-width="1.1" stroke-opacity="0.85" />
               <P shapes={r.premerge} fill="none" stroke={PREMERGE} stroke-width="0.5" stroke-dasharray="1.6 1" />
             </>
           )}
-          {showLock && (
+          {knobs && showLock && (
             <>
               <P shapes={lockPieces.map((i) => d.pieces[i]?.shape).filter(Boolean)} fill={LOCK} fill-opacity="0.55" stroke={LOCK} stroke-width="1" />
               {r.lockCuts.map((c) => (
@@ -454,14 +493,15 @@ export function DesignView() {
               ))}
             </>
           )}
-          {showFailed &&
+          {knobs &&
+            showFailed &&
             r.plainCuts.map((c) => (
               <>
                 <path d={lineD(c)} stroke="#fff" stroke-width="1.6" stroke-linecap="round" fill="none" />
                 <path d={lineD(c)} stroke={FAILED} stroke-width="0.8" stroke-opacity="0.75" stroke-linecap="round" fill="none" />
               </>
             ))}
-          {showFailed && r.failedCuts.map((c) => <JointMark pts={c} color={FAILED} />)}
+          {knobs && showFailed && r.failedCuts.map((c) => <JointMark pts={c} color={FAILED} />)}
           {shortCuts.map((c) => (
             <JointMark pts={c} color={SHORT_JOINT} />
           ))}
@@ -475,6 +515,7 @@ const FAILED = '#d0108a';
 export const SHORT_JOINT = '#00897b';
 const SELECT = '#1f5fd6';
 const LOCK = '#f07800';
+const CLASH = '#e0004d';
 const PREMERGE = '#1f5fd6';
 export const DROPPED = '#8e24aa';
 // design view: the L2 frame is solid; the empty spaces in it are hatched
@@ -765,12 +806,16 @@ function Building() {
   );
 }
 
-const TABS: Record<3 | 4, [View, string][]> = {
+const TABS: Record<3 | 4 | 5, [View, string][]> = {
   3: [
     ['design', 'Pieces'],
     ['proof', 'Proof'],
   ],
   4: [
+    ['design', 'Colours'],
+    ['suncatcher', 'Suncatcher'],
+  ],
+  5: [
     ['design', 'Pieces'],
     ['suncatcher', 'Suncatcher'],
     ['3d', '3D'],
@@ -801,8 +846,10 @@ export function Views() {
         return <SheetsView />;
       case 'proof':
         return <ProofView />;
-      default:
-        return <DesignView />;
+      default: {
+        const mode = step === 3 ? 'connectors' : step === 4 ? 'colours' : 'overview';
+        return <DesignView key={mode} mode={mode} />;
+      }
     }
   })();
   return (

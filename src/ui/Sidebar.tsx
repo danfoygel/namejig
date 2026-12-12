@@ -1,6 +1,6 @@
 import { design, designBasis, goStep, project, showShortJoints, shownBasis, status, trial, tryAgain, update } from '../state';
 import { layoutScore, pieceBasis } from '../layouts';
-import { connected, type Connected } from '../pipeline';
+import { coloured, connected, type Coloured, type Connected } from '../pipeline';
 import { minKnobJoint } from '../geom/piecing/knobs';
 import { Len, Num, Section, Select, Slider, fmtLen } from './controls';
 import { FontPicker } from './FontPicker';
@@ -17,7 +17,8 @@ export const STEPS: { k: Step; title: string; blurb: string }[] = [
   { k: 1, title: 'Names & font', blurb: 'Type the names, pick a font and arrangement, and set the size. Each word is shown in its own colour.' },
   { k: 2, title: 'Pieces', blurb: 'Cut the names into pieces: choose how they are cut and how big they are. No connectors yet.' },
   { k: 3, title: 'Connectors', blurb: 'Put a locking knob on every joint and prove no two cuts are alike. Joints that get no knob may merge pieces.' },
-  { k: 4, title: 'Frame & export', blurb: 'Set the frame, fit, sheets and engraving, then export the cut files.' },
+  { k: 4, title: 'Colours', blurb: 'Choose the acrylic colours on offer and colour the pieces so touching pieces differ. Click a piece to change it.' },
+  { k: 5, title: 'Frame & export', blurb: 'Set the frame, fit, sheets and engraving, then export the cut files.' },
 ];
 
 export function Sidebar() {
@@ -25,11 +26,11 @@ export function Sidebar() {
   return (
     <aside class="sidebar">
       <div class="stephead">
-        <div class="stepnum">Step {step} of 4</div>
+        <div class="stepnum">Step {step} of {STEPS.length}</div>
         <h2>{STEPS[step - 1].title}</h2>
         <p class="muted small">{STEPS[step - 1].blurb}</p>
       </div>
-      {step === 1 ? <NamesStep /> : step === 2 ? <PiecesStep /> : step === 3 ? <ConnectorsStep /> : <FrameStep />}
+      {step === 1 ? <NamesStep /> : step === 2 ? <PiecesStep /> : step === 3 ? <ConnectorsStep /> : step === 4 ? <ColoursStep /> : <FrameStep />}
       <StepNav />
     </aside>
   );
@@ -285,10 +286,6 @@ function PiecesStep() {
       <Section title="Merge by hand" open>
         <MergeControls />
       </Section>
-      <Section title="Colours" open>
-        <ColourButtons />
-        <div class="muted small">A preview: colours are settled on the final pieces in step 3.</div>
-      </Section>
     </>
   );
 }
@@ -316,12 +313,62 @@ function MergeControls() {
   );
 }
 
-function ColourButtons() {
+function ColoursStep() {
+  const p = project.value;
+  const d = design.value;
+  const ok = coloured(d);
+  // how many pieces each colour went to
+  const used = new Map<string, number>();
+  if (ok) for (const pc of d.pieces) used.set(pc.color, (used.get(pc.color) ?? 0) + 1);
+  const tinted = p.materials.stock.map((s, i) => ({ s, i })).filter(({ s }) => !s.clear);
   return (
-    <div class="row">
-      <button onClick={() => update((q) => void (q.colors.seed = 1 + Math.floor(Math.random() * 99999)))}>🎲 Re-colour</button>
-      {project.value.ui.step >= 3 && <button onClick={() => update((q) => void (q.colors.overrides = {}))}>Clear overrides</button>}
-    </div>
+    <>
+      <Section title="Colours on offer" open>
+        <div class="muted small">Each colour is a sheet of tinted acrylic. Untick a colour to leave it out; sheet sizes and thickness are set in step 5.</div>
+        <table class="palette">
+          <tbody>
+            {tinted.map(({ s, i }) => (
+              <tr class={s.forPieces ? '' : 'off'}>
+                <td>
+                  <input type="checkbox" title="Use for pieces" checked={s.forPieces} onChange={() => update((q) => void (q.materials.stock[i].forPieces = !s.forPieces))} />
+                </td>
+                <td>
+                  <input type="color" value={s.color} onChange={(e) => update((q) => void (q.materials.stock[i].color = (e.target as HTMLInputElement).value))} />
+                </td>
+                <td class="grow">
+                  <input value={s.name} onChange={(e) => update((q) => void (q.materials.stock[i].name = (e.target as HTMLInputElement).value))} />
+                </td>
+                <td class="muted small num">{s.forPieces && ok ? `${used.get(s.id) ?? 0} pc` : ''}</td>
+                <td>
+                  <button class="small" title="Remove this colour" onClick={() => update((q) => void q.materials.stock.splice(i, 1))}>
+                    ✕
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <button
+          onClick={() =>
+            update((q) => {
+              q.materials.stock.push({ id: `s${Date.now().toString(36)}`, name: 'New', color: '#88aaff', clear: false, thickness: 3, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true });
+            })
+          }
+        >
+          + Colour
+        </button>
+      </Section>
+      <Section title="Colouring" open>
+        {ok && <MinColorsNote />}
+        <div class="row">
+          <button onClick={() => update((q) => void (q.colors.seed = 1 + Math.floor(Math.random() * 99999)))}>🎲 Re-colour</button>
+          <button disabled={!Object.keys(p.colors.overrides).length} onClick={() => update((q) => void (q.colors.overrides = {}))}>
+            Clear my changes
+          </button>
+        </div>
+        <div class="muted small">Re-colour deals the colours out again so no two touching pieces match. Click a piece in the view to cycle its colour by hand.</div>
+      </Section>
+    </>
   );
 }
 
@@ -358,11 +405,6 @@ function ConnectorsStep() {
         <div class="muted small">
           Min neck {p.piecing.minNeck} mm is set in step 1 (it also sets the welds). Too many joints without a knob? Larger pieces (step 2), a lower τ or a bolder font leave more room.
         </div>
-      </Section>
-      <Section title="Colours" open>
-        <ColourButtons />
-        {ok && <MinColorsNote />}
-        <div class="muted small">Click a piece to cycle its colour. Piece colours = stock sheets marked “pieces” (step 4).</div>
       </Section>
     </>
   );
@@ -520,7 +562,7 @@ function FrameStep() {
 
 /** The fewest colours this layout needs so touching pieces always differ, against what's in use. */
 function MinColorsNote() {
-  const d = design.value as Connected;
+  const d = design.value as Coloured;
   const { k, exact } = d.minColors;
   const have = project.value.materials.stock.filter((s) => s.forPieces).length;
   const used = new Set(d.pieces.map((q) => q.color).filter(Boolean)).size;
