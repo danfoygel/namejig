@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AcrylicScene } from './scene3d';
-import { design, hoverPiece, project, status, update, view, type View } from '../state';
+import { design, hoverPiece, project, showDropped, status, update, view, type View } from '../state';
 import type { Connected, Design } from '../pipeline';
 import type { Project } from '../model';
 import type { Pt, Shape } from '../geom/types';
@@ -58,7 +58,31 @@ function Overlay({ d }: { d: Design }) {
         <path d={lineD(l)} stroke="#e00" stroke-width="0.4" fill="none" />
       ))}
       <P shapes={frontEngrave} fill="#3a6fd8" fill-opacity="0.7" />
+      {showDropped.value && <DroppedMarks shapes={d.dropped ?? []} />}
     </>
+  );
+}
+
+/** The thin-necked parts cut out of the L2 frame: filled and ringed, since they can be tiny. */
+function DroppedMarks({ shapes }: { shapes: Shape[] }) {
+  return (
+    <g pointer-events="none">
+      <P shapes={shapes} fill={DROPPED} fill-opacity="0.45" stroke="#fff" stroke-width="1.4" />
+      <P shapes={shapes} fill="none" stroke={DROPPED} stroke-width="0.7" />
+      {shapes.map((s) => {
+        const b = bboxOf([s]);
+        const diag = Math.hypot(b.w, b.h);
+        // only the small ones need a ring to be found
+        if (diag > 20) return null;
+        const r = Math.max(3.5, diag / 2 + 2);
+        return (
+          <>
+            <circle cx={(b.x0 + b.x1) / 2} cy={(b.y0 + b.y1) / 2} r={r} fill="none" stroke="#fff" stroke-width="1.6" />
+            <circle cx={(b.x0 + b.x1) / 2} cy={(b.y0 + b.y1) / 2} r={r} fill="none" stroke={DROPPED} stroke-width="0.8" />
+          </>
+        );
+      })}
+    </g>
   );
 }
 
@@ -349,6 +373,7 @@ const FAILED = '#d0108a';
 const SELECT = '#1f5fd6';
 const LOCK = '#f07800';
 const PREMERGE = '#1f5fd6';
+export const DROPPED = '#8e24aa';
 // design view: the L2 frame is solid; the empty spaces in it are hatched
 const L2_FILL = '#dde7ee';
 const EMPTY_BG = '#fbfcfd';

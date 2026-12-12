@@ -71,6 +71,8 @@ export interface Design {
   arrangementThumbs: { kind: Arrangement; shapes: Shape[] }[];
   words: WordView[];
   frame: FrameGeom;
+  /** parts of the L2 frame cut away because they would hang by a thin neck (left empty) */
+  dropped: Shape[];
   partIndex: Record<string, Part>;
   coverSize: { w: number; h: number };
   /** stage 2 on */
@@ -168,6 +170,9 @@ function engraveShapes(font: LoadedFont, p: Project, W: number, H: number): Shap
   return out;
 }
 
+/** Marks the warning about thin-necked L2 parts, so the UI can offer to highlight them. */
+export const DROPPED_NOTE = 'would hang by a neck';
+
 const pieceColors = (p: Project) => p.materials.stock.filter((s) => s.forPieces).map((s) => s.id);
 
 /**
@@ -193,7 +198,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   const sil: Silhouette = voids.length ? { ...sil0, voids } : sil0;
   if (l2.dropped.length)
     warnings.push(
-      `${l2.dropped.length} part(s) of the L2 frame would hang by a neck thinner than ${p.frame.minWeb} mm, so they are cut away and left empty (hatched); the pieces beside them are held by their knobs alone.`,
+      `${l2.dropped.length} part(s) of the L2 frame ${DROPPED_NOTE} thinner than ${p.frame.minWeb} mm, so they are cut away and left empty (hatched); the pieces beside them are held by their knobs alone.`,
     );
 
   // Thumbnails are small: the quick layout shows each arrangement just as well.
@@ -218,6 +223,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     arrangementThumbs,
     words,
     frame,
+    dropped: l2.dropped,
     partIndex,
     coverSize: { w: frame.cover.w, h: frame.cover.h },
     algorithmThumbs: [],
