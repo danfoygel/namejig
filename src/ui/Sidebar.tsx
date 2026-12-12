@@ -283,6 +283,11 @@ function PiecesStep() {
         </div>
         <div class="muted small">Re-roll for another cut with the same settings. These are the pieces step 3 puts connectors on.</div>
       </Section>
+      <Section title="Joints & knobs" open>
+        <div class="muted small">Knobs go on in step 3. With min neck (step 1), these set how long a joint must be to take one.</div>
+        <KnobLimits />
+        <ShortJoints step={2} />
+      </Section>
       <Section title="Merge by hand" open>
         <MergeControls />
       </Section>
@@ -398,9 +403,8 @@ function ConnectorsStep() {
           <span class="muted small">Attempt {p.piecing.layout + 1}</span>
         </div>
         {t.message && t.basis === pieceBasis(p) && <div class="muted small">{t.message}</div>}
-        <Num label="Min wall" unit="mm" value={p.piecing.minWall} step={0.1} min={1} onChange={(v) => update((q) => void (q.piecing.minWall = v))} title="Minimum acrylic between a knob and any other edge" />
-        <Num label="Lock margin" unit="mm" value={p.piecing.lockMargin} step={0.1} min={0.4} onChange={(v) => update((q) => void (q.piecing.lockMargin = v))} title="How much wider a knob's head must be than its neck, so it can't pull out of its socket" />
-        <ShortJoints />
+        <KnobLimits />
+        <ShortJoints step={3} />
         <Num label="False-fit τ" unit="mm" value={p.proof.tau} step={0.05} min={0.2} onChange={(v) => update((q) => void (q.proof.tau = v))} title="Every cut between two pieces must differ from every other cut, and from its own mirror image, by more than this (Hausdorff, any rotation/flip)" />
         <div class="muted small">
           Min neck {p.piecing.minNeck} mm is set in step 1 (it also sets the welds). Too many joints without a knob? Larger pieces (step 2), a lower τ or a bolder font leave more room.
@@ -416,12 +420,27 @@ function knobJointLen(p: { piecing: { minNeck: number; minWall: number; lockMarg
   return minKnobJoint({ minNeck, minWall, lockMargin });
 }
 
-/** The shortest joint that can take a knob, and a toggle that highlights the joints shorter than it. */
-function ShortJoints() {
+/** Min wall and lock margin: with min neck (step 1), they set how big a knob must be. */
+function KnobLimits() {
+  const p = project.value;
+  return (
+    <>
+      <Num label="Min wall" unit="mm" value={p.piecing.minWall} step={0.1} min={1} onChange={(v) => update((q) => void (q.piecing.minWall = v))} title="Minimum acrylic between a knob and any other edge" />
+      <Num label="Lock margin" unit="mm" value={p.piecing.lockMargin} step={0.1} min={0.4} onChange={(v) => update((q) => void (q.piecing.lockMargin = v))} title="How much wider a knob's head must be than its neck, so it can't pull out of its socket" />
+    </>
+  );
+}
+
+/**
+ * The shortest joint that can take a knob, and a toggle that highlights the joints shorter than it:
+ * in step 2 on the pieces as cut, in step 3 on the pieces with their connectors.
+ */
+function ShortJoints({ step }: { step: 2 | 3 }) {
   const p = project.value;
   const d = design.value;
   const min = knobJointLen(p);
-  const short = connected(d) && d.stage >= 3 ? d.pieceResult.shortCuts.length : null;
+  const short =
+    step === 2 ? (d?.seg ? d.seg.joints.filter((j) => j.length < min).length : null) : connected(d) && d.stage >= 3 ? d.pieceResult.shortCuts.length : null;
   return (
     <>
       <div class="muted small" title="The widest regular tab at the smallest size the min neck and lock margin allow, plus min wall of acrylic either side. Shorter joints get a plain edge with no knob.">
