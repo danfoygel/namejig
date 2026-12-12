@@ -1,5 +1,5 @@
 // End-to-end design pipeline (pure apart from font fetching). Runs in a Web Worker; also used by tests.
-import { laidOutNames, layoutEdits, type Arrangement, type Project, type Step } from './model';
+import { laidOutNames, layoutEdits, nameColors, type Arrangement, type Project, type Step } from './model';
 import type { Pt, Shape } from './geom/types';
 import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/text';
 import { arrange, NOMINAL_EM, reshapeLetters, sizeAndPlace, type Silhouette } from './geom/layout';
@@ -236,7 +236,15 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
 
   const palette = pieceColors(p);
   if (!palette.length) errors.push('No stock sheet is marked "for pieces".');
-  const words: WordView[] = sil.words.map((w, i) => ({ ...w, color: palette[i % Math.max(1, palette.length)] ?? '' }));
+  // the colours each name (in layout order) may use
+  const named = laidOutNames(p);
+  const offers = named.map((i) => nameColors(p, i));
+  if (palette.length)
+    for (const [k, i] of named.entries()) if (!offers[k].length) errors.push(`No colour is ticked for “${p.names[i].text.trim()}” (step 4).`);
+  const words: WordView[] = sil.words.map((w, i) => {
+    const mine = offers[w.name] ?? palette;
+    return { ...w, color: mine[i % Math.max(1, mine.length)] ?? '' };
+  });
 
   const engrave = engraveShapes(font, p, sil.W, sil.H);
   const frame = buildFrame(p, sil.W, sil.H, sil.shapes, engrave, l2);
@@ -358,12 +366,18 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
 
   // ---------- step 4: colours ----------
   const overrides = p.colors.overrideKey === hash(pieceKey) ? p.colors.overrides : {};
-  const col = colorPieces(pr.pieces.length, edges, palette, p.colors.seed, overrides);
+  const col = colorPieces(pr.pieces.length, edges, palette, p.colors.seed, overrides, pr.name.map((k) => offers[k] ?? palette));
   const need = cached(`mincol|${pieceKey}`, () => minColors(pr.pieces.length, edges));
+  // names with fewer colours ticked than the layout needs, if any (their pieces' neighbours may match)
+  const few = named.filter((_, k) => offers[k].length && offers[k].length < need.k).map((i) => `“${p.names[i].text.trim()}”`);
   if (col.conflicts.length)
     warnings.push(
       `${col.conflicts.length} pair(s) of neighbouring pieces share a colour.` +
-        (palette.length && palette.length < need.k ? ` This layout needs ${need.k} piece colours and only ${palette.length} are marked “for pieces”.` : ''),
+        (palette.length && palette.length < need.k
+          ? ` This layout needs ${need.k} piece colours and only ${palette.length} are marked “for pieces”.`
+          : few.length
+            ? ` This layout needs ${need.k} piece colours; tick more in step 4 for ${few.join(', ')}.`
+            : ''),
     );
   design.pieces.forEach((pc, i) => (pc.color = col.colors[i]));
   design.colorConflicts = col.conflicts;

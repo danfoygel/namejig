@@ -90,6 +90,25 @@ describe('pipeline', () => {
     expect(five.nests.length).toBeGreaterThan(0);
   });
 
+  it('step 4 colours each name only from the colours ticked for it', async () => {
+    const p = defaultProject();
+    p.names = [{ text: 'Olivia' }, { text: '' }, { text: 'Max' }];
+    p.colors.off = [['red', 'orange', 'yellow'], [], ['green', 'blue', 'purple']];
+    const d = await computeDesign(p, () => {}, { stage: 4 });
+    const olivia = d.pieces.filter((pc) => pc.name === 0).map((pc) => pc.color);
+    const max = d.pieces.filter((pc) => pc.name === 1).map((pc) => pc.color);
+    expect(olivia.length).toBeGreaterThan(0);
+    expect(max.length).toBeGreaterThan(0);
+    expect(olivia.every((c) => ['green', 'blue', 'purple'].includes(c))).toBe(true);
+    expect(max.every((c) => ['red', 'orange', 'yellow'].includes(c))).toBe(true);
+    // step 1 colours the words from their own name's colours too
+    expect(d.words.every((w) => (w.name === 0 ? ['green', 'blue', 'purple'] : ['red', 'orange', 'yellow']).includes(w.color))).toBe(true);
+    // a name with no colour ticked is an error
+    p.colors.off[2] = ['red', 'orange', 'yellow', 'green', 'blue', 'purple'];
+    const none = await computeDesign(p, () => {}, { stage: 1 });
+    expect(none.errors.some((e) => e.includes('Max'))).toBe(true);
+  });
+
   it('merges pieces by hand in step 2, only on the cut the merges were made on', async () => {
     const p = defaultProject();
     const cut = await computeDesign(p, () => {}, { stage: 2 });

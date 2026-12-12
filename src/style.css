@@ -594,6 +594,22 @@ table.palette {
 table.palette td {
   padding: 2px 3px;
 }
+table.palette th.namecol {
+  font-weight: 600;
+  font-size: 11px;
+  max-width: 4.5em;
+  padding: 0 2px 2px;
+  text-align: center;
+}
+table.palette th.namecol span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+table.palette td.check {
+  text-align: center;
+}
 table.palette td.grow input {
   width: 100%;
 }
