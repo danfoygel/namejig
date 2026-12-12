@@ -1,9 +1,9 @@
 import { signal, effect, batch } from '@preact/signals';
-import { defaultProject, migrate, type Project } from './model';
+import { defaultProject, migrate, type Project, type Step } from './model';
 
 export { migrate };
-import type { Design } from './pipeline';
-import { betterScore, layoutScore, pieceBasis } from './layouts';
+import { connected, type Design } from './pipeline';
+import { betterScore, layoutScore, pieceBasis, stepBasis } from './layouts';
 import type { WorkerIn, WorkerOut } from './worker/engine.worker';
 
 const KEY = 'namejig.project.v1';
@@ -20,23 +20,6 @@ function load(): Project {
 
 export const project = signal<Project>(load());
 
-const FAST_KEY = 'namejig.fastPreview';
-function loadFast(): boolean {
-  try {
-    return localStorage.getItem(FAST_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-/** Fast preview: knobbed pieces in about a second or less, for browsing fonts. Not proved unique, locked or exportable. */
-export const fastPreview = signal<boolean>(loadFast());
-effect(() => {
-  try {
-    localStorage.setItem(FAST_KEY, fastPreview.value ? '1' : '0');
-  } catch {
-    /* ignore */
-  }
-});
 export const design = signal<Design | null>(null);
 /** piece under the pointer, in the design view or the piece-size scatterplot (-1 = none) */
 export const hoverPiece = signal(-1);
@@ -52,9 +35,25 @@ export function update(f: (p: Project) => void) {
   const prev = project.value;
   const next: Project = structuredClone(prev);
   f(next);
-  // A change to anything the pieces depend on starts again from the first layout.
+  // A change to anything the pieces depend on starts again from the first connector attempt.
   if (next.piecing.layout && next.piecing.layout === prev.piecing.layout && pieceBasis(next) !== pieceBasis(prev)) next.piecing.layout = 0;
+  // A change to what step k decides takes the user back to step k: the later steps must be walked again.
+  for (const k of [1, 2, 3] as const)
+    if (next.ui.reached > k && stepBasis(next, k) !== stepBasis(prev, k)) {
+      next.ui.reached = Math.max(k, next.ui.step) as Step;
+      break;
+    }
   project.value = next;
+}
+
+/** Go to step k: back to any step, forward one step at a time (or to any step already reached). */
+export function goStep(k: Step) {
+  const p = project.value;
+  if (k > Math.max(p.ui.reached, p.ui.step + 1)) return;
+  update((q) => {
+    q.ui.step = k;
+    q.ui.reached = Math.max(q.ui.reached, k) as Step;
+  });
 }
 
 /**
@@ -94,15 +93,22 @@ function onMessage(ev: MessageEvent<WorkerOut>) {
   else if (m.type === 'trial' && m.id === pendingTrial) finishTrial(m.score);
   else if (m.type === 'result' && m.id === pendingCompute) {
     computing = false;
+    const basis = inflight?.basis ?? '';
+    inflight = null;
     batch(() => {
+      shownBasis.value = basis;
       design.value = m.design;
       status.value = { busy: false, stage: '', frac: 1, error: '', ms: m.ms };
     });
+    // A quick layout estimate is on screen: work out the exact one now (unless a newer change is
+    // about to start its own compute).
+    if (m.design.approx && !scheduled) startCompute(project.value, false);
   } else if (m.type === 'zip') zipWaiters.get(m.id)?.(m.data);
   else if (m.type === 'error') {
     if (zipWaiters.has(m.id)) zipWaiters.get(m.id)!(null, m.message);
     else if (m.id === pendingCompute) {
       computing = false;
+      inflight = null;
       status.value = { ...status.value, busy: false, error: m.message };
     } else if (m.id === pendingTrial) dropTrial(`Layout ${trialCtx!.layout + 1} failed: ${m.message}`);
   }
@@ -160,6 +166,7 @@ function spawn(): Worker {
     e.preventDefault();
     if (w !== worker) return;
     computing = false;
+    inflight = null;
     dropTrial();
     for (const f of [...zipWaiters.values()]) f(null, 'The design engine crashed.');
     if (!e.message) {
@@ -191,6 +198,7 @@ function cancelCompute() {
   worker.terminate();
   worker = spawn();
   computing = false;
+  inflight = null;
   // a trial still running was for the project as it was before this change
   dropTrial();
 }
@@ -206,15 +214,15 @@ function describe([joints, locks]: [number, number]): string {
 export function tryAgain() {
   const p = project.value;
   const d = design.value;
-  if (!d || d.fast || engineDown || status.value.busy || pendingTrial) return;
+  if (!connected(d) || engineDown || status.value.busy || pendingTrial) return;
   const basis = pieceBasis(p);
   const tried = trial.value.basis === basis ? trial.value.tried : 0;
   const layout = Math.max(tried, p.piecing.layout) + 1;
   const cand = structuredClone(p);
   cand.piecing.layout = layout;
   pendingTrial = nextId++;
-  trialCtx = { base: JSON.stringify(p), layout, from: layoutScore(d.pieceResult), fromLayout: p.piecing.layout };
-  trial.value = { busy: true, stage: `Trying layout ${layout + 1}`, frac: 0, basis, tried: layout, message: '' };
+  trialCtx = { base: designBasis(p), layout, from: layoutScore(d.pieceResult), fromLayout: p.piecing.layout };
+  trial.value = { busy: true, stage: `Trying connectors ${layout + 1}`, frac: 0, basis, tried: layout, message: '' };
   send({ type: 'trial', id: pendingTrial, project: cand });
 }
 
@@ -223,37 +231,68 @@ function finishTrial(score: [number, number]) {
   pendingTrial = 0;
   trialCtx = null;
   // The project changed while this was running: the result no longer applies.
-  if (JSON.stringify(project.value) !== ctx.base) {
+  if (designBasis(project.value) !== ctx.base) {
     trial.value = { ...trial.value, busy: false, message: '' };
     return;
   }
   const better = betterScore(score, ctx.from);
   const message = better
-    ? `Layout ${ctx.layout + 1} is better (${describe(score)}; layout ${ctx.fromLayout + 1} had ${describe(ctx.from)}).`
-    : `Layout ${ctx.layout + 1} isn't better (${describe(score)}), so layout ${ctx.fromLayout + 1} stays (${describe(ctx.from)}).`;
+    ? `Attempt ${ctx.layout + 1} is better (${describe(score)}; attempt ${ctx.fromLayout + 1} had ${describe(ctx.from)}).`
+    : `Attempt ${ctx.layout + 1} isn't better (${describe(score)}), so attempt ${ctx.fromLayout + 1} stays (${describe(ctx.from)}).`;
   batch(() => {
     trial.value = { ...trial.value, busy: false, message };
     if (better) update((q) => void (q.piecing.layout = ctx.layout));
   });
 }
 
+/** Everything in the project but where the user is: a change to it makes a design or a running trial stale. */
+export function designBasis(p: Project): string {
+  const { ui, ...rest } = p;
+  return JSON.stringify([rest, ui.units]);
+}
+
+/** The compute running in the worker: what it is for and how far it builds. */
+let inflight: { basis: string; stage: Step } | null = null;
+/** designBasis of the project the design on screen was built for */
+export const shownBasis = signal('');
+/** a compute is waiting for its debounce */
+let scheduled = false;
+
+function startCompute(p: Project, fast: boolean) {
+  if (engineDown) return setEngineDown(engineDown);
+  cancelCompute();
+  pendingCompute = nextId++;
+  computing = true;
+  const stage = p.ui.step;
+  inflight = { basis: designBasis(p), stage };
+  status.value = { ...status.value, busy: true, stage: fast ? 'Laying out names' : stage === 1 ? 'Refining the layout' : 'Starting', frac: 0, error: '' };
+  send({ type: 'compute', id: pendingCompute, project: p, stage, fast });
+}
+
 let timer: ReturnType<typeof setTimeout> | undefined;
 effect(() => {
   const p = project.value;
-  const fast = fastPreview.value;
   try {
     localStorage.setItem(KEY, JSON.stringify(p));
   } catch {
     /* ignore */
   }
   clearTimeout(timer);
+  scheduled = false;
+  const basis = designBasis(p);
+  const step = p.ui.step;
+  // Moving between steps needs no new compute when what is running, or on screen, already covers
+  // this step: a later step's design includes everything an earlier one shows. So stepping back
+  // while the connectors are being placed lets them finish.
+  if (inflight && inflight.basis === basis && inflight.stage >= step) return;
+  const d = design.peek();
+  if (!inflight && d && !d.approx && d.stage >= step && shownBasis.peek() === basis) return;
+  // Step 1 shows a quick estimate of the layout first (exact welds take seconds), then refines it.
+  const fast = step === 1;
+  scheduled = true;
   timer = setTimeout(() => {
-    if (engineDown) return setEngineDown(engineDown);
-    cancelCompute();
-    pendingCompute = nextId++;
-    computing = true;
-    status.value = { ...status.value, busy: true, stage: 'Starting', frac: 0, error: '' };
-    send({ type: 'compute', id: pendingCompute, project: p, fast });
+    scheduled = false;
+    startCompute(p, fast);
   }, fast ? 60 : 250);
 });
 
@@ -279,4 +318,6 @@ export function download(data: BlobPart, name: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
-export const view = signal<'design' | 'suncatcher' | '3d' | 'layers' | 'sheets' | 'proof'>('design');
+export type View = 'design' | 'suncatcher' | '3d' | 'layers' | 'sheets' | 'proof';
+/** The view on screen within steps 3 and 4. */
+export const view = signal<View>('design');

@@ -3,6 +3,9 @@ export type Algorithm = 'letter' | 'stroke' | 'grid' | 'voronoi';
 export type SizingMode = 'width' | 'capHeight' | 'panel';
 export type Arrangement = 'center' | 'left' | 'right' | 'stagger' | 'cascade';
 
+/** The design steps, walked in order: 1 names & font, 2 pieces, 3 connectors, 4 frame & export. */
+export type Step = 1 | 2 | 3 | 4;
+
 export interface NameEntry {
   text: string;
 }
@@ -54,10 +57,23 @@ export interface Project {
   /**
    * splitWords: lay out pieces for each word on its own, so no piece crosses from one word into another.
    * lockMargin: how much wider a knob's head must be than its neck (mm), so it can't pull out.
-   * layout: which partition of the names to build (0 = the seed as is); "Try again" steps it.
+   * layout: which connector attempt to build on the step-2 pieces (0 = the first); "Try again" steps it.
    * pieceSize: target piece size for the whole design (mm, approx. square-root of piece area).
+   * merges: pieces merged by hand in step 2, as pairs of indices into the pieces as cut; they
+   * apply only while the cut is the one they were made on (mergeKey).
    */
-  piecing: { algorithm: Algorithm; seed: number; pieceSize: number; minNeck: number; minWall: number; lockMargin: number; splitWords: boolean; layout: number };
+  piecing: {
+    algorithm: Algorithm;
+    seed: number;
+    pieceSize: number;
+    minNeck: number;
+    minWall: number;
+    lockMargin: number;
+    splitWords: boolean;
+    layout: number;
+    merges: [number, number][];
+    mergeKey: string;
+  };
   /** false-fit tolerance (mm) for whole cut curves between pieces */
   proof: { tau: number };
   fit: { kerf: number; pieceGap: number; pocketGap: number; slideGap: number };
@@ -69,7 +85,8 @@ export interface Project {
     spacing: number;
   };
   engrave: EngraveText[];
-  ui: { units: 'in' | 'mm' };
+  /** step: the step on screen; reached: the furthest step the user has walked to since its inputs last changed */
+  ui: { units: 'in' | 'mm'; step: Step; reached: Step };
 }
 
 const IN = 25.4;
@@ -93,7 +110,7 @@ export function defaultProject(): Project {
       holes: { dia: 0.16 * IN, insetX: 0.3 * IN, insetY: 0.3 * IN },
       minWeb: 3,
     },
-    piecing: { algorithm: 'stroke', seed: 1, pieceSize: 0.9 * IN, minNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, layout: 0 },
+    piecing: { algorithm: 'stroke', seed: 1, pieceSize: 0.9 * IN, minNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, layout: 0, merges: [], mergeKey: '' },
     proof: { tau: 0.5 },
     fit: { kerf: 0.18, pieceGap: 0.1, pocketGap: 0.1, slideGap: 0.4 },
     colors: { seed: 1, overrides: {}, overrideKey: '' },
@@ -112,7 +129,7 @@ export function defaultProject(): Project {
       spacing: 1.5,
     },
     engrave: [{ text: '', size: 0.25 * IN, where: 'bottom' }],
-    ui: { units: 'in' },
+    ui: { units: 'in', step: 1, reached: 1 },
   };
 }
 

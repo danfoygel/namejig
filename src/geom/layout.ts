@@ -35,6 +35,8 @@ export interface Silhouette {
    * for a whole name).
    */
   regions: { name: number; word: number; shapes: Shape[] }[];
+  /** exclusive regions, one per word of each name (whatever `splitWords` says): step 1 colours them */
+  words: { name: number; word: number; shapes: Shape[] }[];
   /** glyphs in body coords, tagged with name and word */
   glyphs: { name: number; word: number; char: string; shapes: Shape[] }[];
   /** detached small components (dots), indices into shapes */
@@ -46,6 +48,8 @@ export interface Silhouette {
   scale: number;
   capHeight: number;
   warnings: string[];
+  /** a quick estimate of the welds and stacking (step 1, while the exact layout is computed) */
+  approx?: boolean;
 }
 
 export { NOMINAL_EM };
@@ -224,21 +228,26 @@ export function sizeAndPlace(p: Project, placed: NamePlacement[], capHeightNomin
   const f = (q: Pt): Pt => ({ x: q.x * scale + ox, y: q.y * scale + oy });
 
   const shapes = transformShapes(all, f);
-  // Exclusive regions, per name or per word: earlier ones own overlaps.
-  const units: { name: number; word: number; shapes: Shape[] }[] = [];
-  for (const n of placed) {
-    const words = [...new Set(n.glyphs.map((g) => g.word))].sort((a, b) => a - b);
-    if (!p.piecing.splitWords || words.length < 2) units.push({ name: n.index, word: -1, shapes: n.shapes });
-    else for (const w of words) units.push({ name: n.index, word: w, shapes: union(n.glyphs.filter((g) => g.word === w).flatMap((g) => g.shapes)) });
-  }
-  const regions: Silhouette['regions'] = [];
-  let taken: Shape[] = [];
-  for (const u of units) {
-    const s = transformShapes(u.shapes, f);
-    const own = taken.length ? difference(s, taken) : s;
-    regions.push({ name: u.name, word: u.word, shapes: own.filter((x) => shapeArea(x) > 0.05) });
-    taken = taken.length ? union(taken, s) : s;
-  }
+  // Exclusive regions, per name and per word: earlier ones own overlaps.
+  const exclusive = (units: { name: number; word: number; shapes: Shape[] }[]) => {
+    const out: Silhouette['regions'] = [];
+    let taken: Shape[] = [];
+    for (const u of units) {
+      const s = transformShapes(u.shapes, f);
+      const own = taken.length ? difference(s, taken) : s;
+      out.push({ name: u.name, word: u.word, shapes: own.filter((x) => shapeArea(x) > 0.05) });
+      taken = taken.length ? union(taken, s) : s;
+    }
+    return out;
+  };
+  const multiWord = placed.some((n) => new Set(n.glyphs.map((g) => g.word)).size > 1);
+  const wordUnits = placed.flatMap((n) => {
+    const ws = [...new Set(n.glyphs.map((g) => g.word))].sort((a, b) => a - b);
+    if (ws.length < 2) return [{ name: n.index, word: -1, shapes: n.shapes }];
+    return ws.map((w) => ({ name: n.index, word: w, shapes: union(n.glyphs.filter((g) => g.word === w).flatMap((g) => g.shapes)) }));
+  });
+  const words = exclusive(wordUnits);
+  const regions = p.piecing.splitWords || !multiWord ? words : exclusive(placed.map((n) => ({ name: n.index, word: -1, shapes: n.shapes })));
   const glyphs = placed.flatMap((n) => n.glyphs.map((g) => ({ name: n.index, word: g.word, char: g.char, shapes: transformShapes(g.shapes, f) })));
 
   // Components: largest is the body; small ones are dots. Big extra components = not welded.
@@ -270,7 +279,7 @@ export function sizeAndPlace(p: Project, placed: NamePlacement[], capHeightNomin
   );
   if (intersect(holeClear, shapes).length) warnings.push('A hanging hole is too close to the name: increase the top/side margin.');
 
-  return { shapes, regions, glyphs, dotIdx, W, H, scale, capHeight: capHeightNominal * scale, warnings };
+  return { shapes, regions, words, glyphs, dotIdx, W, H, scale, capHeight: capHeightNominal * scale, warnings };
 }
 
 function circleRing(cx: number, cy: number, r: number) {

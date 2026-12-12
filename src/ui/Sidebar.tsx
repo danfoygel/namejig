@@ -1,24 +1,64 @@
-import { design, project, status, trial, tryAgain, update } from '../state';
+import { design, designBasis, goStep, project, shownBasis, status, trial, tryAgain, update } from '../state';
 import { layoutScore, pieceBasis } from '../layouts';
+import { connected, type Connected } from '../pipeline';
 import { Len, Num, Section, Select, Slider, fmtLen } from './controls';
 import { FontPicker } from './FontPicker';
 import { Thumb } from './svg';
 import { PieceScatter } from './PieceScatter';
-import type { Algorithm, Arrangement, SizingMode, Stock } from '../model';
+import type { Algorithm, Arrangement, SizingMode, Step, Stock } from '../model';
 
 const IN = 25.4;
 const ALG_LABEL: Record<string, string> = { stroke: 'Stroke-following', letter: 'Per letter', voronoi: 'Voronoi', grid: 'Grid' };
 
+export const STEPS: { k: Step; title: string; blurb: string }[] = [
+  { k: 1, title: 'Names & font', blurb: 'Type the names, pick a font and arrangement, and set the size. Each word is shown in its own colour.' },
+  { k: 2, title: 'Pieces', blurb: 'Cut the names into pieces: choose how they are cut and how big they are. No connectors yet.' },
+  { k: 3, title: 'Connectors', blurb: 'Put a locking knob on every joint and prove no two cuts are alike. Joints that get no knob may merge pieces.' },
+  { k: 4, title: 'Frame & export', blurb: 'Set the frame, fit, sheets and engraving, then export the cut files.' },
+];
+
 export function Sidebar() {
-  const p = project.value;
-  const d = design.value;
-  const t = trial.value;
-  const score = d ? layoutScore(d.pieceResult) : null;
-  const locked = !!score && !score[0] && !score[1];
-  const u = p.ui.units;
-  const sizeDisp = (mm: number) => (u === 'in' ? `${(mm / IN).toFixed(2)}″` : `${mm.toFixed(0)} mm`);
+  const step = project.value.ui.step;
   return (
     <aside class="sidebar">
+      <div class="stephead">
+        <div class="stepnum">Step {step} of 4</div>
+        <h2>{STEPS[step - 1].title}</h2>
+        <p class="muted small">{STEPS[step - 1].blurb}</p>
+      </div>
+      {step === 1 ? <NamesStep /> : step === 2 ? <PiecesStep /> : step === 3 ? <ConnectorsStep /> : <FrameStep />}
+      <StepNav />
+    </aside>
+  );
+}
+
+/** Back / Next at the foot of each step. */
+function StepNav() {
+  const p = project.value;
+  const step = p.ui.step;
+  const d = design.value;
+  const next = STEPS[step];
+  // the current step must be built (exactly, for the current settings) before the user moves on;
+  // a later step still computing in the background does not hold this one up
+  const ready = !!d && !d.approx && d.stage >= step && shownBasis.value === designBasis(p);
+  return (
+    <div class="stepnav">
+      {step > 1 && <button onClick={() => goStep((step - 1) as Step)}>← Back</button>}
+      <div class="spacer" />
+      {next && (
+        <button class="primary" disabled={!ready} title={ready ? undefined : 'Wait for this step to finish building'} onClick={() => goStep(next.k)}>
+          Next: {next.title} →
+        </button>
+      )}
+    </div>
+  );
+}
+
+function NamesStep() {
+  const p = project.value;
+  const d = design.value;
+  return (
+    <>
       <Section title="Names" open>
         {p.names.map((n, i) => (
           <div class="namerow">
@@ -102,7 +142,7 @@ export function Sidebar() {
         )}
       </Section>
 
-      <Section title="Font" badge={<span class="muted">{p.font.family}</span>}>
+      <Section title="Font" badge={<span class="muted">{p.font.family}</span>} open>
         <FontPicker />
         <Slider
           label="Tracking"
@@ -117,9 +157,18 @@ export function Sidebar() {
             })
           }
         />
+        <Num
+          label="Min neck"
+          unit="mm"
+          value={p.piecing.minNeck}
+          step={0.1}
+          min={1.5}
+          onChange={(v) => update((q) => void (q.piecing.minNeck = v))}
+          title="Narrowest allowed acrylic: how wide the welds between letters must be, and later the necks of the knobs"
+        />
       </Section>
 
-      <Section title="Size" badge={d && <span class="muted">{`${fmtLen(d.W)} × ${fmtLen(d.H)}`}</span>}>
+      <Section title="Size" badge={d && <span class="muted">{`${fmtLen(d.W)} × ${fmtLen(d.H)}`}</span>} open>
         <Select<SizingMode>
           label="Mode"
           value={p.sizing.mode}
@@ -148,9 +197,19 @@ export function Sidebar() {
         <Len label="Bottom margin" value={p.margins.bottom} min={0} onChange={(v) => update((q) => void (q.margins.bottom = v))} />
         {d && <div class="muted small">Cover (L3): {fmtLen(d.coverSize.w)} × {fmtLen(d.coverSize.h)}</div>}
       </Section>
+    </>
+  );
+}
 
-      <Section title="Pieces" open>
-        {d && (
+function PiecesStep() {
+  const p = project.value;
+  const d = design.value;
+  const u = p.ui.units;
+  const sizeDisp = (mm: number) => (u === 'in' ? `${(mm / IN).toFixed(2)}″` : `${mm.toFixed(0)} mm`);
+  return (
+    <>
+      <Section title="How to cut" open>
+        {d && d.algorithmThumbs.length > 0 && (
           <div class="thumbs">
             {d.algorithmThumbs.map((t) => (
               <button
@@ -167,6 +226,20 @@ export function Sidebar() {
             ))}
           </div>
         )}
+        <label class="field check" title="Piece each word on its own, so no piece crosses from one word into another (names on separate lines are separate words). Touching pieces in different words still get different colours.">
+          <input
+            type="checkbox"
+            checked={p.piecing.splitWords}
+            onChange={() =>
+              update((q) => {
+                q.piecing.splitWords = !q.piecing.splitWords;
+              })
+            }
+          />
+          Keep pieces within words
+        </label>
+      </Section>
+      <Section title="Piece size" open>
         <Slider
           label="Piece size"
           title="Target piece size for the whole design (about the square root of a piece's area)"
@@ -181,56 +254,123 @@ export function Sidebar() {
             })
           }
         />
-        {d && d.pieces.length > 0 && <PieceScatter />}
+        <PieceScatter />
         <div class="row">
           <Num label="Seed" value={p.piecing.seed} step={1} min={1} onChange={(v) => update((q) => void (q.piecing.seed = Math.round(v)))} />
           <button onClick={() => update((q) => void (q.piecing.seed = 1 + Math.floor(Math.random() * 99999)))}>🎲 Re-roll</button>
         </div>
+        <div class="muted small">Re-roll for another cut with the same settings. These are the pieces step 3 puts connectors on.</div>
+      </Section>
+      <Section title="Merge by hand" open>
+        <MergeControls />
+      </Section>
+      <Section title="Colours" open>
+        <ColourButtons />
+        <div class="muted small">A preview: colours are settled on the final pieces in step 3.</div>
+      </Section>
+    </>
+  );
+}
+
+function MergeControls() {
+  const p = project.value;
+  const seg = design.value?.seg;
+  // merges made on another cut (before a re-roll or size change) no longer apply
+  const live = !!seg && p.piecing.mergeKey === seg.key ? p.piecing.merges.length : 0;
+  return (
+    <>
+      <div class="muted small">
+        Click a piece in the view, then a piece it touches, to make them one. {seg?.merged ? `${seg.merged} merge${seg.merged === 1 ? '' : 's'} in effect.` : 'No merges yet.'} A
+        new cut (re-roll, piece size, algorithm) starts again without them.
+      </div>
+      <div class="row">
+        <button disabled={!live} onClick={() => update((q) => void q.piecing.merges.pop())}>
+          ↶ Undo last merge
+        </button>
+        <button disabled={!live} onClick={() => update((q) => void (q.piecing.merges = []))}>
+          Clear merges
+        </button>
+      </div>
+    </>
+  );
+}
+
+function ColourButtons() {
+  return (
+    <div class="row">
+      <button onClick={() => update((q) => void (q.colors.seed = 1 + Math.floor(Math.random() * 99999)))}>🎲 Re-colour</button>
+      {project.value.ui.step >= 3 && <button onClick={() => update((q) => void (q.colors.overrides = {}))}>Clear overrides</button>}
+    </div>
+  );
+}
+
+function ConnectorsStep() {
+  const p = project.value;
+  const d = design.value;
+  const t = trial.value;
+  const ok = connected(d) && d.stage >= 3;
+  const score = ok ? layoutScore(d.pieceResult) : null;
+  const locked = !!score && !score[0] && !score[1];
+  return (
+    <>
+      <Section title="Knobs" open>
+        {ok && <ConnectorSummary />}
         <div class="row">
           <button
-            disabled={!d || d.fast || locked || status.value.busy || t.busy}
+            disabled={!ok || locked || status.value.busy || t.busy}
             onClick={tryAgain}
             title={
-              d?.fast
-                ? 'Turn off fast preview to try other layouts'
-                : locked
-                  ? 'This layout already gives every joint a unique locking knob'
-                  : 'Build another layout of the pieces, and switch to it only if it has fewer joints without a knob'
+              locked
+                ? 'Every joint already has a unique locking knob'
+                : 'Draw the connectors again on the same pieces, and switch only if fewer joints are left without a knob'
             }
           >
-            {t.busy ? `Trying layout ${t.tried + 1}…` : '↻ Try again'}
+            {t.busy ? `Trying attempt ${t.tried + 1}…` : '↻ Try again'}
           </button>
-          <span class="muted small">Layout {p.piecing.layout + 1}</span>
+          <span class="muted small">Attempt {p.piecing.layout + 1}</span>
         </div>
         {t.message && t.basis === pieceBasis(p) && <div class="muted small">{t.message}</div>}
-        <label class="field check" title="Piece each word on its own, so no piece crosses from one word into another (names on separate lines are separate words). Touching pieces in different words still get different colours.">
-          <input
-            type="checkbox"
-            checked={p.piecing.splitWords}
-            onChange={() =>
-              update((q) => {
-                q.piecing.splitWords = !q.piecing.splitWords;
-              })
-            }
-          />
-          Keep pieces within words
-        </label>
-        <Num label="Min neck" unit="mm" value={p.piecing.minNeck} step={0.1} min={1.5} onChange={(v) => update((q) => void (q.piecing.minNeck = v))} title="Narrowest allowed acrylic (knob necks, welds)" />
         <Num label="Min wall" unit="mm" value={p.piecing.minWall} step={0.1} min={1} onChange={(v) => update((q) => void (q.piecing.minWall = v))} title="Minimum acrylic between a knob and any other edge" />
         <Num label="Lock margin" unit="mm" value={p.piecing.lockMargin} step={0.1} min={0.4} onChange={(v) => update((q) => void (q.piecing.lockMargin = v))} title="How much wider a knob's head must be than its neck, so it can't pull out of its socket" />
         <Num label="False-fit τ" unit="mm" value={p.proof.tau} step={0.05} min={0.2} onChange={(v) => update((q) => void (q.proof.tau = v))} title="Every cut between two pieces must differ from every other cut, and from its own mirror image, by more than this (Hausdorff, any rotation/flip)" />
-      </Section>
-
-      <Section title="Colours">
-        <div class="row">
-          <button onClick={() => update((q) => void (q.colors.seed = 1 + Math.floor(Math.random() * 99999)))}>🎲 Re-colour</button>
-          <button onClick={() => update((q) => void (q.colors.overrides = {}))}>Clear overrides</button>
+        <div class="muted small">
+          Min neck {p.piecing.minNeck} mm is set in step 1 (it also sets the welds). Too many joints without a knob? Larger pieces (step 2), a lower τ or a bolder font leave more room.
         </div>
-        {d && <MinColorsNote />}
-        <div class="muted small">Click a piece in the Design view to cycle its colour. Piece colours = stock sheets marked “pieces”.</div>
       </Section>
+      <Section title="Colours" open>
+        <ColourButtons />
+        {ok && <MinColorsNote />}
+        <div class="muted small">Click a piece to cycle its colour. Piece colours = stock sheets marked “pieces” (step 4).</div>
+      </Section>
+    </>
+  );
+}
 
-      <Section title="Frame & cover">
+/** How the connectors came out: knobs, merges, and what is left to fix. */
+function ConnectorSummary() {
+  const d = design.value as Connected;
+  const r = d.pieceResult;
+  const before = d.seg?.pieces.length ?? r.premerge.length;
+  const merged = before - d.pieces.length;
+  const certified = r.proof.ok && r.lock.ok;
+  return (
+    <div class={`connsum ${certified ? 'ok' : 'warn'}`}>
+      <b>{certified ? '✔ Every joint locks, and no two cuts are alike' : '⚠ Not certified yet'}</b>
+      <div class="muted small">
+        {r.proof.knobs} knobs on {r.jointCount} joints · {d.pieces.length} pieces
+        {merged > 0 ? ` (${merged} merged away from step 2's ${before})` : ''}
+        {r.failedCuts.length ? ` · ${r.failedCuts.length} joint(s) with no unique knob` : ''}
+        {r.lock.movable.length ? ` · ${r.lock.movable.length} piece(s) can move` : ''}
+      </div>
+    </div>
+  );
+}
+
+function FrameStep() {
+  const p = project.value;
+  return (
+    <>
+      <Section title="Frame & cover" open>
         <Len label="L2 overhang (o)" value={p.frame.overhang} min={1} onChange={(v) => update((q) => void (q.frame.overhang = v))} />
         <Len label="Cover strip (s)" value={p.frame.strip} min={1} onChange={(v) => update((q) => void (q.frame.strip = v))} />
         <Len label="Top stop" value={p.frame.crossbar} min={3} onChange={(v) => update((q) => void (q.frame.crossbar = v))} />
@@ -256,7 +396,7 @@ export function Sidebar() {
         <Len label="Inset Y" value={p.frame.holes.insetY} min={1} onChange={(v) => update((q) => void (q.frame.holes.insetY = v))} />
       </Section>
 
-      <Section title="Kerf & fit">
+      <Section title="Kerf & fit" open>
         <Num label="Kerf" unit="mm" value={p.fit.kerf} step={0.01} min={0} onChange={(v) => update((q) => void (q.fit.kerf = v))} title="Beam width; every path is offset by kerf/2" />
         <Num label="Piece gap" unit="mm" value={p.fit.pieceGap} step={0.01} min={0} onChange={(v) => update((q) => void (q.fit.pieceGap = v))} title="Total clearance between neighbouring pieces" />
         <Num label="Pocket gap" unit="mm" value={p.fit.pocketGap} step={0.01} min={0} onChange={(v) => update((q) => void (q.fit.pocketGap = v))} title="Extra clearance between pieces and the L2 pocket wall" />
@@ -327,13 +467,13 @@ export function Sidebar() {
         ))}
         <button onClick={() => update((q) => void q.engrave.push({ text: '', size: 6, where: 'bottom' }))}>+ Line</button>
       </Section>
-    </aside>
+    </>
   );
 }
 
 /** The fewest colours this layout needs so touching pieces always differ, against what's in use. */
 function MinColorsNote() {
-  const d = design.value!;
+  const d = design.value as Connected;
   const { k, exact } = d.minColors;
   const have = project.value.materials.stock.filter((s) => s.forPieces).length;
   const used = new Set(d.pieces.map((q) => q.color).filter(Boolean)).size;
