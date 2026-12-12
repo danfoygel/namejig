@@ -1,17 +1,9 @@
-import { design, download, fastPreview, project, requestZip, status, trial, update, view } from './state';
-import { Sidebar } from './ui/Sidebar';
+import { design, download, goStep, project, requestZip, status, trial, update, view } from './state';
+import { STEPS, Sidebar } from './ui/Sidebar';
 import { Views } from './ui/Views';
 import { defaultProject } from './model';
 import { migrate } from './state';
-
-const TABS = [
-  ['design', 'Design'],
-  ['suncatcher', 'Suncatcher'],
-  ['3d', '3D'],
-  ['layers', 'Layers'],
-  ['sheets', 'Cut sheets'],
-  ['proof', 'Proof'],
-] as const;
+import { connected } from './pipeline';
 
 export function App() {
   const s = status.value;
@@ -41,18 +33,29 @@ export function App() {
     };
     inp.click();
   };
-  const certified = d && d.pieceResult.proof.ok && d.pieceResult.lock.ok && !d.errors.length;
+  const step = p.ui.step;
+  const conn = connected(d) && step >= 3 ? d : null;
+  const certified = !!conn && conn.pieceResult.proof.ok && conn.pieceResult.lock.ok && !conn.errors.length;
+  const canGo = (k: number) => k <= Math.max(p.ui.reached, step);
   return (
     <div class="app">
       <header>
         <h1>
           NameJig <span class="muted">name-puzzle suncatchers</span>
         </h1>
-        <nav class="tabs">
-          {TABS.map(([k, label]) => (
-            <button class={view.value === k ? 'active' : ''} onClick={() => (view.value = k)}>
-              {label}
-            </button>
+        <nav class="stepper">
+          {STEPS.map((st, i) => (
+            <>
+              {i > 0 && <span class="steparrow">›</span>}
+              <button
+                class={`${step === st.k ? 'active' : ''} ${st.k < step || (st.k > step && canGo(st.k)) ? 'done' : ''}`}
+                disabled={!canGo(st.k)}
+                title={canGo(st.k) ? undefined : 'Finish the steps before this one first (Next, at the foot of the sidebar)'}
+                onClick={() => goStep(st.k)}
+              >
+                <span class="stepbadge">{st.k}</span> {st.title}
+              </button>
+            </>
           ))}
         </nav>
         <div class="spacer" />
@@ -67,17 +70,14 @@ export function App() {
             </span>
           ) : s.error ? (
             <span class="err">{s.error}</span>
-          ) : d?.fast ? (
-            <span class="muted">fast preview · {Math.round(s.ms)} ms</span>
-          ) : d ? (
+          ) : conn ? (
             <span class={certified ? 'ok' : 'warn'} onClick={() => (view.value = 'proof')} style={{ cursor: 'pointer' }}>
               {certified ? '✔ certified' : '⚠ check Proof'} · {Math.round(s.ms)} ms
             </span>
+          ) : d ? (
+            <span class="muted">{Math.round(s.ms)} ms</span>
           ) : null}
         </div>
-        <label class={`fasttoggle ${fastPreview.value ? 'on' : ''}`} title="Jigsaw pieces in about a second, for trying fonts and layouts. Knobs are not checked for uniqueness and the lock rule is skipped; turn off to build the certified puzzle.">
-          <input type="checkbox" checked={fastPreview.value} onChange={() => (fastPreview.value = !fastPreview.value)} /> ⚡ Fast preview
-        </label>
         <button
           title="Toggle units"
           onClick={() =>
@@ -101,8 +101,8 @@ export function App() {
         </button>
         <button
           class="primary"
-          disabled={!d || s.busy || d.fast}
-          title={d?.fast ? 'Turn off fast preview to build the certified puzzle first' : undefined}
+          disabled={!d || s.busy || step < 4 || d.stage < 4}
+          title={step < 4 ? 'Walk through the steps to step 4 (Frame & export) first' : undefined}
           onClick={() => exportZip(false)}
         >
           Export SVGs (.zip)

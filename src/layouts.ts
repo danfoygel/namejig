@@ -1,13 +1,13 @@
 // Comparing piece layouts, for "Try again". Kept out of pipeline.ts so the UI thread can use it
 // without pulling in the geometry engine.
 import type { Project } from './model';
-import type { Design } from './pipeline';
+import type { PieceSummary } from './pipeline';
 
 /**
  * How good a layout is, lower is better: joints left without a unique locking knob, then pieces
  * that can move (the lock rule). [0, 0] means the piecing is certified.
  */
-export function layoutScore(r: Design['pieceResult']): [number, number] {
+export function layoutScore(r: PieceSummary): [number, number] {
   return [r.failedCuts.length, r.lock.movable.length];
 }
 
@@ -20,4 +20,16 @@ export function betterScore(a: [number, number], b: [number, number]): boolean {
 export function pieceBasis(p: Project): string {
   const { layout: _layout, ...piecing } = p.piecing;
   return JSON.stringify([p.names, p.font, p.tracking, p.arrangement, p.lineOverlap, p.slideNames, piecing, p.proof, p.sizing, p.margins, p.frame.holes]);
+}
+
+/**
+ * What each step decides: the inputs of steps 1..k. A change to step k's basis undoes the user's
+ * walk past step k (they go forward again to see what it does to the later steps).
+ */
+export function stepBasis(p: Project, k: 1 | 2 | 3): string {
+  const { algorithm, seed, pieceSize, splitWords, minNeck, minWall, lockMargin, layout, merges } = p.piecing;
+  const s1 = [p.names, p.font, p.tracking, p.arrangement, p.lineOverlap, p.slideNames, p.sizing, p.margins, minNeck, p.frame.holes];
+  const s2 = [algorithm, seed, pieceSize, splitWords, merges];
+  const s3 = [minWall, lockMargin, p.proof, layout];
+  return JSON.stringify(k === 1 ? s1 : k === 2 ? [s1, s2] : [s1, s2, s3]);
 }

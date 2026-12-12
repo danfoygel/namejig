@@ -35,6 +35,13 @@ Example numbers are from the original design (W = 10").
 
 ## 2. Design workflow (UI)
 
+The design is built in four explicit steps, walked in order with **Next** / **Back** (a stepper in the header shows where I am). Each step decides something, and the later steps build on it: changing a step's settings closes the steps after it until I walk forward again. Each step computes only as far as it needs, so the early steps are quick.
+
+- **Step 1 · Names & font**: names, arrangement, font, tracking, min neck, size and margins (items 1–4 below). Each word is shown in its own colour; nothing is cut into pieces yet. A quick estimate of the welds shows at once, and the exact layout replaces it a moment later.
+- **Step 2 · Pieces**: the piecing algorithm, piece size, seed and whether pieces stay within words (item 5). Pieces are shown with straight cuts and no connectors, and can be merged by hand. These are exactly the pieces step 3 starts from.
+- **Step 3 · Connectors**: knobs on the step-2 pieces, the uniqueness proof and the lock rule (§3), with the knob settings (min wall, lock margin, τ), **Try again** and colouring (item 6). Joints that get no unique knob merge their pieces (the repair loop); the view shows which.
+- **Step 4 · Frame & export**: frame, cover, fit, materials, engraving, the previews and export (items 7–9).
+
 1. **Names**: a list of one or more names. Multiple names are **merged** into one connected shape (touching or overlapping). The tool generates several arrangement candidates (stacked/centered with overlap, staggered, offset…) and I pick one. Line overlap and offset are adjustable.
 2. **Font**: one font per puzzle, from a **Google Fonts browser** with live preview of my actual names, filtered toward heavy weights. Favorites are saved locally. Letter-spacing slider (negative tracking) controls the weld.
 3. **Sizing**, as a mode switch:
@@ -49,8 +56,8 @@ Example numbers are from the original design (W = 10").
    - detect small detached components and turn them into dot pockets;
    - flag features too small to cut.
 5. **Piecing**:
-   - Several algorithms are offered, rendered as side-by-side thumbnails; I pick one per puzzle. No hand-editing of cut lines.
-   - **Piece-size slider per name.**
+   - Several algorithms are offered, rendered as side-by-side thumbnails; I pick one per puzzle. No hand-editing of cut lines, but in step 2 I can merge two touching pieces by clicking one and then the other (undo and clear are in the sidebar). Merges are saved against the cut they were made on, so a re-roll or a new piece size starts without them.
+   - **Piece-size slider** (one size for the whole design), with a scatterplot of piece sizes.
    - A seeded RNG with a "re-roll" button.
 6. **Coloring**: I list my stock colors. Pieces are auto-colored so no two neighbors match, with usage balanced across colors. Re-roll is available, and clicking a piece cycles or overrides its color.
 7. **Engraving**: text blocks (date, message) are engraved **mirrored on the back of L3**. Position and font are settings.
@@ -84,7 +91,7 @@ font (TTF) ──opentype.js──▶ glyph outlines per name
 
 Rules for all algorithms:
 - **Seams between different names are always cut lines**, so each piece belongs to exactly one name, which keeps per-name piece size meaningful (assumption).
-- **Keep pieces within words** (on by default): each word (names on separate lines, and space-separated words within a name) is pieced on its own, and no merge (tiny-piece or repair) joins pieces from different words, so every piece stays inside one word. Where two words weld, the earlier word owns the overlap. A cut between two words carries no knob (only the gently bowed edge), so no tab pokes from one word into another; the lock rule must still hold without them, and the certificate reports how many such seams there are. The fast preview follows the same rules. Pieces that touch across a word seam are still neighbours for colouring, so they never share a colour. Off: regions are per name, and merges may cross between names.
+- **Keep pieces within words** (on by default): each word (names on separate lines, and space-separated words within a name) is pieced on its own, and no merge (tiny-piece or repair) joins pieces from different words, so every piece stays inside one word. Where two words weld, the earlier word owns the overlap. A cut between two words carries no knob (only the gently bowed edge), so no tab pokes from one word into another; the lock rule must still hold without them, and the certificate reports how many such seams there are. Pieces that touch across a word seam are still neighbours for colouring, so they never share a colour. Off: regions are per name, and merges may cross between names.
 - All algorithms reduce to seed points → Voronoi cells clipped to each name's region (so the "different algorithms" are seed strategies: skeleton + Poisson, k-means per glyph, Poisson + Lloyd, lattice).
 - **Every cut is a classic jigsaw edge.** The edge shape follows Draradech's open (CC0) jigsaw generator: three cubic Béziers per edge, with one round tab whose neck and head size come from a tab unit T, plus small jitter on the shoulders, tab position, tab height and head lean. The edge is laid along a gently bowed baseline (one cubic C- or S-curve off the joint, control points up to ±20 % of its length), like the curved edges of a real puzzle. A joint with a corner in it (left by a merge) is first cut straight across from end to end, and follows its smoothed bend only if that does not fit.
 - Interior joints of at least `minJoint` also get one jigsaw knob. `minJoint` is measured, not estimated: the widest of the regular tab shapes (corners of the neck pinch and head spread ranges) at the smallest size its neck and lock margin allow, plus `minWall` either side, and at least 8 mm. At the defaults it is about 9.7 mm, set by the pinched-neck, wide-head shape. When the lock margin binds instead, narrow-headed shapes (little natural overhang) must scale up the most and set it. Shorter joints are *incidental contacts*: a gentler bow, no tab, and not counted as a fit.
@@ -92,7 +99,7 @@ Rules for all algorithms:
 - Final pieces are rebuilt from their rings: every joint stretch is replaced by its cut curve, so neighbours share exactly the same points.
 - Pieces smaller than 0.3 × size² are merged into their longest neighbour.
 - **Repair loop.** If a joint can't get a unique knob, both pieces across it are merged, as a batch (every failed joint in one round, each piece touched once). Only joints that need it are merged: every failed joint of at least 1.5 × minJoint, and failed shorter ones (soft contacts) only where they border a piece that can move (Lock rule, §3). A piece that can move with no failed joint of its own (every joint too short for any knob, the rest of its edge on a counter) is merged across its longest joint. A round that does not reduce the number of failed joints is undone, since it would only make pieces larger. Up to 3 rounds. Only one layout is built per run.
-- **Try again.** A button builds the next layout (the partition re-seeded) in the background and switches to it only if it is strictly better: fewer joints without a unique knob, then fewer pieces that can move (Lock rule, §3). The layout number is saved with the project, so results are reproducible; changing anything the pieces depend on goes back to layout 1. It is off in fast preview, which proves nothing.
+- **Try again.** A button (step 3) draws the connectors again on the same step-2 pieces in the background and switches to the new attempt only if it is strictly better: fewer joints without a unique knob, then fewer pieces that can move (Lock rule, §3). It never re-cuts the pieces: that is step 2's re-roll. The attempt number is saved with the project, so results are reproducible; changing anything the pieces depend on goes back to attempt 1.
 - When a name's pieces come out much larger than its piece size (average √area over 1.4 × the size), a warning gives the size they came out at.
 - **Soft contacts.** A joint shorter than 1.5 × minJoint that gets no provably unique knob may stay knobless, but only if the lock rule still holds without it. The certificate reports how many there are.
 

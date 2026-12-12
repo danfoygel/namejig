@@ -8,9 +8,13 @@ Everything runs client-side; nothing is uploaded.
 
 ## Use
 
-- Pick a font from the Google Fonts catalog, type one or more names, and choose an arrangement and a piecing algorithm.
-- Click pieces to change their colour.
-- Check the **Proof** tab for the certificate.
+The design is built in four steps, walked in order with **Next**:
+
+1. **Names & font**: type one or more names, pick a font from the Google Fonts catalog, an arrangement and the size. Each word is shown in its own colour.
+2. **Pieces**: choose how the names are cut into pieces and how big they are. No connectors yet.
+3. **Connectors**: knobs go on every joint and are proved unique; joints that get none merge their pieces. Click pieces to change their colour; the **Proof** tab has the certificate.
+4. **Frame & export**: frame, fit, sheets and engraving, then export.
+
 - **Export SVGs** gives one SVG per stock sheet, plus an assembly map and project.json.
   - Colours: cut = black, engrave = blue, bend score = red.
   - Kerf is already baked in; turn LightBurn's kerf offset **off**.

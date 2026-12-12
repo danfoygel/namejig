@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AcrylicScene } from './scene3d';
-import { design, hoverPiece, project, update, view } from '../state';
-import type { Design } from '../pipeline';
+import { design, hoverPiece, project, status, update, view, type View } from '../state';
+import type { Connected, Design } from '../pipeline';
 import type { Project } from '../model';
 import type { Pt, Shape } from '../geom/types';
 import { applyPlacement } from '../geom/nest';
@@ -23,18 +23,196 @@ function coverBox(d: Design, pad = 8) {
   return `${c.x - pad} ${c.y - pad} ${c.w + 2 * pad} ${c.h + 2 * pad}`;
 }
 
-export function DesignView() {
+/** The cover, strips, backing and L2 frame, drawn under the name (steps 1–3 and the overview). */
+function Backdrop({ d }: { d: Design }) {
+  const strip = ['s3c-left', 's3c-right', 's3c-top', 's3b-left', 's3b-right', 's3b-top'];
+  return (
+    <>
+      <P shapes={part(d, 'L3')} fill="#f6f9fb" stroke="#9ab" stroke-width="0.4" />
+      {strip.map((id) => (
+        <P shapes={part(d, id)} fill="#cfe0ea" fill-opacity="0.5" stroke="#9ab" stroke-width="0.25" stroke-dasharray="2 1.5" />
+      ))}
+      <P shapes={part(d, 'L1')} fill="none" stroke="#7a8" stroke-width="0.3" stroke-dasharray="1 1" />
+      <defs>
+        <pattern id="emptyHatch" patternUnits="userSpaceOnUse" width="2.2" height="2.2" patternTransform="rotate(45)">
+          <rect width="2.2" height="2.2" fill={EMPTY_BG} />
+          <line x1="0" y1="0" x2="0" y2="2.2" stroke={EMPTY_LINE} stroke-width="0.5" />
+        </pattern>
+      </defs>
+      {/* L2's inner rings are empty: the pocket (gaps, counters, enclosed spaces) and the hanging holes */}
+      <P shapes={part(d, 'L2').flatMap((s) => s.holes.map((h) => ({ outer: h, holes: [] })))} fill="url(#emptyHatch)" />
+      <P shapes={part(d, 'L2')} fill={L2_FILL} stroke="#678" stroke-width="0.35" />
+    </>
+  );
+}
+
+/** Score lines and the engraving seen through the cover, drawn over the name. */
+function Overlay({ d }: { d: Design }) {
+  const W = d.W;
+  const L3 = d.partIndex['L3'];
+  const frontEngrave = (L3?.engrave ?? []).map((s) => ({ outer: s.outer.map((q) => ({ x: W - q.x, y: q.y })), holes: s.holes.map((h) => h.map((q) => ({ x: W - q.x, y: q.y }))) }));
+  return (
+    <>
+      {(L3?.scores ?? []).map((l) => (
+        <path d={lineD(l)} stroke="#e00" stroke-width="0.4" fill="none" />
+      ))}
+      <P shapes={frontEngrave} fill="#3a6fd8" fill-opacity="0.7" />
+    </>
+  );
+}
+
+/** Regions (words or pieces) as coloured shapes, with hover dimensions and optional numbers. */
+function Regions(props: { d: Design; items: { shapes: Shape[]; color: string }[]; nums: boolean; onClick?: (i: number) => void; dim?: boolean; sel?: number; near?: number[] }) {
+  const { d, items, nums } = props;
+  const p = project.value;
+  const hover = hoverPiece.value;
+  const hb = hover >= 0 && items[hover] ? bboxOf(items[hover].shapes) : null;
+  return (
+    <>
+      {items.map((it, i) => (
+        <P
+          shapes={it.shapes}
+          fill={stockColor(p, it.color)}
+          fill-opacity={hover === i ? 1 : props.dim ? 0.3 : 0.88}
+          stroke={hover === i ? '#000' : '#333'}
+          stroke-width={hover === i ? 0.6 : 0.3}
+          style={props.onClick ? { cursor: 'pointer' } : undefined}
+          onClick={props.onClick && (() => props.onClick!(i))}
+          onMouseEnter={() => (hoverPiece.value = i)}
+          onMouseLeave={() => (hoverPiece.value = -1)}
+        />
+      ))}
+      {props.sel !== undefined && props.sel >= 0 && items[props.sel] && (
+        <g pointer-events="none">
+          {(props.near ?? []).map((i) => items[i] && <P shapes={items[i].shapes} fill="none" stroke={SELECT} stroke-width="0.6" stroke-dasharray="1.4 1" />)}
+          <P shapes={items[props.sel].shapes} fill="none" stroke="#fff" stroke-width="1.6" />
+          <P shapes={items[props.sel].shapes} fill="none" stroke={SELECT} stroke-width="0.9" />
+        </g>
+      )}
+      {hb && <PieceDims b={hb} fs={d.frame.cover.w / 60} />}
+      {nums &&
+        items.map((it, i) => {
+          const b = bboxOf(it.shapes);
+          return (
+            <text x={(b.x0 + b.x1) / 2} y={(b.y0 + b.y1) / 2} font-size="4" text-anchor="middle" dominant-baseline="middle" pointer-events="none">
+              {i + 1}
+            </text>
+          );
+        })}
+    </>
+  );
+}
+
+/** Step 1: the names in their pocket, one colour per word. */
+export function WordsView() {
   const d = design.value!;
+  const hover = hoverPiece.value;
+  const w = d.words[hover];
+  const hb = w ? bboxOf(w.shapes) : null;
+  const text = (i: number) => {
+    const wd = d.words[i];
+    const g = d.sil.glyphs.filter((x) => x.name === wd.name && (wd.word < 0 || x.word === wd.word)).map((x) => x.char);
+    return g.join('');
+  };
+  return (
+    <div class="viewwrap">
+      <div class="viewbar">
+        <span class="muted">
+          {d.words.length} word{d.words.length === 1 ? '' : 's'} · L1 {fmtLen(d.W)} × {fmtLen(d.H)} · cap height {fmtLen(d.sil.capHeight)} ·{' '}
+          {hb ? (
+            <b class="hoverdims">
+              {text(hover)}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
+            </b>
+          ) : d.approx ? (
+            <span class="warn">quick estimate, working out the exact welds…</span>
+          ) : (
+            'hover a word for its size'
+          )}
+        </span>
+      </div>
+      <svg class="canvas" viewBox={coverBox(d)} preserveAspectRatio="xMidYMid meet">
+        <Backdrop d={d} />
+        <Regions d={d} items={d.words} nums={false} />
+        <Overlay d={d} />
+      </svg>
+    </div>
+  );
+}
+
+/** Step 2: the pieces as cut, before any connectors. Click a piece, then a neighbour, to merge them. */
+export function SegmentsView() {
+  const d = design.value!;
+  const [nums, setNums] = useState(false);
+  const [sel, setSel] = useState(-1);
+  const seg = d.seg;
+  // a selection is an index into the pieces on screen: drop it when they change
+  useEffect(() => setSel(-1), [seg]);
+  if (!seg) return <Building />;
+  const hover = hoverPiece.value;
+  const hb = hover >= 0 && seg.pieces[hover] ? bboxOf([seg.pieces[hover].shape]) : null;
+  const click = (i: number) => {
+    if (sel < 0 || sel === i || !seg.neighbors[sel].includes(i)) return setSel(sel === i ? -1 : i);
+    const pair: [number, number] = [seg.members[sel][0], seg.members[i][0]];
+    setSel(-1);
+    update((q) => {
+      if (q.piecing.mergeKey !== seg.key) {
+        q.piecing.merges = [];
+        q.piecing.mergeKey = seg.key;
+      }
+      q.piecing.merges.push(pair);
+    });
+  };
+  const hint =
+    sel >= 0
+      ? `Piece ${sel + 1} selected: click a dashed neighbour to merge them, or it again to let go`
+      : 'click a piece, then a neighbour, to merge them · straight cuts for now: connectors come in step 3';
+  return (
+    <div class="viewwrap">
+      <div class="viewbar">
+        <label>
+          <input type="checkbox" checked={nums} onChange={() => setNums(!nums)} /> piece numbers
+        </label>
+        <span class="muted">
+          {seg.pieces.length} pieces · {seg.jointCount} joints{seg.merged ? ` · ${seg.merged} merged by hand` : ''} · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
+          {hb && sel < 0 ? (
+            <b class="hoverdims">
+              Piece {hover + 1}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
+            </b>
+          ) : (
+            hint
+          )}
+        </span>
+      </div>
+      <svg class="canvas" viewBox={coverBox(d)} preserveAspectRatio="xMidYMid meet">
+        <Backdrop d={d} />
+        <Regions
+          d={d}
+          items={seg.pieces.map((pc) => ({ shapes: [pc.shape], color: pc.color }))}
+          nums={nums}
+          onClick={click}
+          sel={sel}
+          near={sel >= 0 ? seg.neighbors[sel] : []}
+        />
+        {/* where pieces were merged by hand: the cuts that are gone */}
+        <P shapes={seg.seams} fill="none" stroke="#fff" stroke-width="0.35" stroke-opacity="0.9" stroke-dasharray="0.8 0.8" pointer-events="none" />
+        <Overlay d={d} />
+      </svg>
+    </div>
+  );
+}
+
+/** Steps 3 and 4: the final pieces with their connectors, and what the connectors changed. */
+export function DesignView() {
+  const d = design.value as Connected;
   const p = project.value;
   const [nums, setNums] = useState(false);
   const [showFailed, setShowFailed] = useState(false);
   const [showLock, setShowLock] = useState(false);
   const [showPremerge, setShowPremerge] = useState(false);
-  const hover = hoverPiece.value;
-  const setHover = (i: number) => (hoverPiece.value = i);
   const r = d.pieceResult;
   const lockPieces = r.lock.movable;
   const noKnob = r.failedCuts.length + r.plainCuts.length;
+  const merged = r.premerge.length - d.pieces.length;
   // fade the pieces while a problem overlay is on, so the highlights stand out
   const dim = (showFailed && noKnob > 0) || (showLock && lockPieces.length > 0);
   const palette = p.materials.stock.filter((s) => s.forPieces).map((s) => s.id);
@@ -49,40 +227,38 @@ export function DesignView() {
       q.colors.overrides[String(i)] = next;
     });
   };
-  const W = d.W;
-  const L3 = d.partIndex['L3'];
-  const frontEngrave = (L3?.engrave ?? []).map((s) => ({ outer: s.outer.map((q) => ({ x: W - q.x, y: q.y })), holes: s.holes.map((h) => h.map((q) => ({ x: W - q.x, y: q.y }))) }));
+  const hover = hoverPiece.value;
   const hb = hover >= 0 && d.pieces[hover] ? bboxOf([d.pieces[hover].shape]) : null;
-  const strip = ['s3c-left', 's3c-right', 's3c-top', 's3b-left', 's3b-right', 's3b-top'];
   return (
     <div class="viewwrap">
       <div class="viewbar">
         <label>
           <input type="checkbox" checked={nums} onChange={() => setNums(!nums)} /> piece numbers
         </label>
-        {/* uniqueness, the lock rule and merging are not checked in a fast preview */}
-        {!d.fast && (
-          <>
-            <Toggle
-              on={showFailed}
-              set={setShowFailed}
-              color={FAILED}
-              count={noKnob}
-              label={r.failedCuts.length ? `${noKnob} · ${r.failedCuts.length} failed` : undefined}
-              title={`Every joint without a knob. Ringed: ${r.failedCuts.length} long enough to need a unique locking knob, but none fits. Thin: ${r.plainCuts.length} cuts that are allowed to stay plain (too short for a knob, between two words, or accepted because every piece is still locked).`}
-            >
-              no-knob joints
-            </Toggle>
-            <Toggle on={showLock} set={setShowLock} color={LOCK} count={lockPieces.length} title="Pieces that can slide or turn into a counter, and the knobless joints beside them">
-              movable pieces
-            </Toggle>
-            <Toggle on={showPremerge} set={setShowPremerge} color={PREMERGE} count={r.premerge.length} title="Outlines of the pieces as first partitioned, before any were merged">
-              before merging
-            </Toggle>
-          </>
-        )}
+        <Toggle
+          on={showFailed}
+          set={setShowFailed}
+          color={FAILED}
+          count={noKnob}
+          label={r.failedCuts.length ? `${noKnob} · ${r.failedCuts.length} failed` : undefined}
+          title={`Every joint without a knob. Ringed: ${r.failedCuts.length} long enough to need a unique locking knob, but none fits. Thin: ${r.plainCuts.length} cuts that are allowed to stay plain (too short for a knob, between two words, or accepted because every piece is still locked).`}
+        >
+          no-knob joints
+        </Toggle>
+        <Toggle on={showLock} set={setShowLock} color={LOCK} count={lockPieces.length} title="Pieces that can slide or turn into a counter, and the knobless joints beside them">
+          movable pieces
+        </Toggle>
+        <Toggle
+          on={showPremerge}
+          set={setShowPremerge}
+          color={PREMERGE}
+          count={merged}
+          title="Outlines of the step-2 pieces: where they differ from the pieces here, pieces were merged because a joint between them got no unique locking knob"
+        >
+          merged
+        </Toggle>
         <span class="muted">
-          {d.pieces.length} pieces · {d.pieceResult.jointCount} joints{d.fast ? ' (fast preview: knobs not checked for uniqueness)' : ''} ·{' '}
+          {d.pieces.length} pieces · {r.jointCount} joints ·{' '}
           <span title="Fewest colours that keep every pair of touching pieces different, for this layout">
             min {d.minColors.exact ? '' : '≤ '}
             {d.minColors.k} colours
@@ -98,37 +274,9 @@ export function DesignView() {
         </span>
       </div>
       <svg class="canvas" viewBox={coverBox(d)} preserveAspectRatio="xMidYMid meet">
-        <P shapes={part(d, 'L3')} fill="#f6f9fb" stroke="#9ab" stroke-width="0.4" />
-        {strip.map((id) => (
-          <P shapes={part(d, id)} fill="#cfe0ea" fill-opacity="0.5" stroke="#9ab" stroke-width="0.25" stroke-dasharray="2 1.5" />
-        ))}
-        <P shapes={part(d, 'L1')} fill="none" stroke="#7a8" stroke-width="0.3" stroke-dasharray="1 1" />
-        <defs>
-          <pattern id="emptyHatch" patternUnits="userSpaceOnUse" width="2.2" height="2.2" patternTransform="rotate(45)">
-            <rect width="2.2" height="2.2" fill={EMPTY_BG} />
-            <line x1="0" y1="0" x2="0" y2="2.2" stroke={EMPTY_LINE} stroke-width="0.5" />
-          </pattern>
-        </defs>
-        {/* L2's inner rings are empty: the pocket (gaps, counters, enclosed spaces) and the hanging holes */}
-        <P shapes={part(d, 'L2').flatMap((s) => s.holes.map((h) => ({ outer: h, holes: [] })))} fill="url(#emptyHatch)" />
-        <P shapes={part(d, 'L2')} fill={L2_FILL} stroke="#678" stroke-width="0.35" />
-        {d.pieces.map((pc, i) => (
-          <P
-            shapes={[pc.shape]}
-            fill={stockColor(p, pc.color)}
-            fill-opacity={hover === i ? 1 : dim ? 0.3 : 0.88}
-            stroke={hover === i ? '#000' : '#333'}
-            stroke-width={hover === i ? 0.6 : 0.3}
-            style={{ cursor: 'pointer' }}
-            onClick={() => cycle(i)}
-            onMouseEnter={() => setHover(i)}
-            onMouseLeave={() => setHover(-1)}
-          />
-        ))}
-        {(L3?.scores ?? []).map((l) => (
-          <path d={lineD(l)} stroke="#e00" stroke-width="0.4" fill="none" />
-        ))}
-        <P shapes={frontEngrave} fill="#3a6fd8" fill-opacity="0.7" />
+        <Backdrop d={d} />
+        <Regions d={d} items={d.pieces.map((pc) => ({ shapes: [pc.shape], color: pc.color }))} nums={nums} onClick={cycle} dim={dim} />
+        <Overlay d={d} />
         <g pointer-events="none">
           {showPremerge && (
             <>
@@ -153,22 +301,13 @@ export function DesignView() {
             ))}
           {showFailed && r.failedCuts.map((c) => <JointMark pts={c} color={FAILED} />)}
         </g>
-        {hb && <PieceDims b={hb} fs={d.frame.cover.w / 60} />}
-        {nums &&
-          d.pieces.map((pc, i) => {
-            const b = bboxOf([pc.shape]);
-            return (
-              <text x={(b.x0 + b.x1) / 2} y={(b.y0 + b.y1) / 2} font-size="4" text-anchor="middle" dominant-baseline="middle" pointer-events="none">
-                {i + 1}
-              </text>
-            );
-          })}
       </svg>
     </div>
   );
 }
 
 const FAILED = '#d0108a';
+const SELECT = '#1f5fd6';
 const LOCK = '#f07800';
 const PREMERGE = '#1f5fd6';
 // design view: the L2 frame is solid; the empty spaces in it are hatched
@@ -368,7 +507,6 @@ export function SheetsView() {
   const d = design.value!;
   const p = project.value;
   const stock = (id: string) => p.materials.stock.find((s) => s.id === id);
-  if (d.fast) return <FastNote what="Cut sheets are" />;
   return (
     <div class="viewwrap sheets">
       {d.nests.map((n) =>
@@ -397,19 +535,8 @@ export function SheetsView() {
   );
 }
 
-function FastNote({ what }: { what: string }) {
-  return (
-    <div class="viewwrap empty">
-      <p>
-        {what} not built in fast preview. Turn off <b>⚡ Fast preview</b> in the header to build the certified puzzle.
-      </p>
-    </div>
-  );
-}
-
 export function ProofView() {
-  const d = design.value!;
-  if (d.fast) return <FastNote what="Uniqueness and lock proofs are" />;
+  const d = design.value as Connected;
   const r = d.pieceResult;
   const pr = r.proof;
   return (
@@ -429,7 +556,7 @@ export function ProofView() {
           Proved at run time: {pr.jointPairs} cut pairs ({pr.jointByInvariant} by invariants, {pr.jointByBnb} by branch-and-bound) and {pr.chiralChecked} self-flip checks.
         </li>
         <li>
-          Branch-and-bound evaluations: {pr.evals.toLocaleString()} · candidate cuts tried: {pr.redraws} · layout {(pr.variant ?? 0) + 1} · merges {pr.merges}
+          Branch-and-bound evaluations: {pr.evals.toLocaleString()} · candidate cuts tried: {pr.redraws} · attempt {(pr.variant ?? 0) + 1} · merge rounds {pr.merges}
         </li>
         {!pr.ok && <li class="err">Joints with no provably unique locking knob: {r.failedCuts.length}</li>}
       </ul>
@@ -452,21 +579,71 @@ export function ProofView() {
   );
 }
 
+function Building() {
+  const st = status.value;
+  return (
+    <div class="viewwrap empty">
+      {st.error ? (
+        <span class="err">{st.error}</span>
+      ) : (
+        <span>
+          <span class="spin" /> {st.stage || 'Building'}… {st.frac > 0 ? `${Math.round(st.frac * 100)}%` : ''}
+        </span>
+      )}
+    </div>
+  );
+}
+
+const TABS: Record<3 | 4, [View, string][]> = {
+  3: [
+    ['design', 'Pieces'],
+    ['proof', 'Proof'],
+  ],
+  4: [
+    ['design', 'Pieces'],
+    ['suncatcher', 'Suncatcher'],
+    ['3d', '3D'],
+    ['layers', 'Layers'],
+    ['sheets', 'Cut sheets'],
+    ['proof', 'Proof'],
+  ],
+};
+
 export function Views() {
   const d = design.value;
-  if (!d) return <div class="viewwrap empty">Computing…</div>;
-  switch (view.value) {
-    case 'suncatcher':
-      return <SuncatcherView />;
-    case '3d':
-      return <AcrylicView />;
-    case 'layers':
-      return <LayersView />;
-    case 'sheets':
-      return <SheetsView />;
-    case 'proof':
-      return <ProofView />;
-    default:
-      return <DesignView />;
-  }
+  const step = project.value.ui.step;
+  // a design built through a later step shows an earlier one too
+  if (!d || d.stage < step) return <Building />;
+  if (step === 1) return <WordsView />;
+  if (step === 2) return <SegmentsView />;
+  const tabs = TABS[step];
+  const v = tabs.some(([k]) => k === view.value) ? view.value : 'design';
+  const body = (() => {
+    switch (v) {
+      case 'suncatcher':
+        return <SuncatcherView />;
+      case '3d':
+        return <AcrylicView />;
+      case 'layers':
+        return <LayersView />;
+      case 'sheets':
+        return <SheetsView />;
+      case 'proof':
+        return <ProofView />;
+      default:
+        return <DesignView />;
+    }
+  })();
+  return (
+    <>
+      <nav class="tabs viewtabs">
+        {tabs.map(([k, label]) => (
+          <button class={v === k ? 'active' : ''} onClick={() => (view.value = k)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+      {body}
+    </>
+  );
 }

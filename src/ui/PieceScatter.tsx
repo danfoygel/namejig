@@ -26,9 +26,11 @@ function tickStep(maxMm: number, inches: boolean): number {
 export function PieceScatter() {
   const d = design.value;
   const p = project.value;
-  if (!d || !d.pieces.length) return null;
+  // step 2 plots the pieces as cut; later steps the final pieces
+  const pieces = (p.ui.step === 2 ? d?.seg?.pieces : d?.pieces) ?? [];
+  if (!d || !pieces.length) return null;
   const hover = hoverPiece.value;
-  const dims = d.pieces.map((pc) => bboxOf([pc.shape]));
+  const dims = pieces.map((pc) => bboxOf([pc.shape]));
   const n = dims.length;
   const avgW = dims.reduce((a, b) => a + b.w, 0) / n;
   const avgH = dims.reduce((a, b) => a + b.h, 0) / n;
@@ -81,7 +83,7 @@ export function PieceScatter() {
             cx={sx(b.w)}
             cy={sy(b.h)}
             r={hover === i ? 6 : 4}
-            fill={stockColor(p, d.pieces[i].color)}
+            fill={stockColor(p, pieces[i].color)}
             onMouseEnter={() => (hoverPiece.value = i)}
             onMouseLeave={() => (hoverPiece.value = -1)}
           >
