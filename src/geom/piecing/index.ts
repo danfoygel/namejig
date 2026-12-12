@@ -7,6 +7,7 @@ import type { Silhouette } from '../layout';
 import { makeSeeds, voronoiCells } from './seeds';
 import { extractJoints, type Adjacency, type Joint } from './joints';
 import { buildCut, CutContext, drawCut, knobReject, minKnobJoint, type Knob, type KnobLimits } from './knobs';
+import { fixSlivers, sliverLimits } from './slivers';
 import { invariantBound, makeSig, proveChiral, provePair, type Sig } from '../proof';
 
 import { lockRule, type LockReport } from './lock';
@@ -189,7 +190,7 @@ function repair(ps: Parts, sil: Silhouette, p: Project, stuck: Set<string>): Adj
   const { raw, name } = ps;
   const size = p.piecing.pieceSize;
   for (let guard = 0; guard < 2000; guard++) {
-    const adj = extractJoints(raw, sil.shapes, sil.voids);
+    const adj = extractJoints(raw, sil.shapes, sil.voids, sil.walls);
     // 1. tiny pieces
     let worst = -1,
       wa = Infinity;
@@ -214,7 +215,7 @@ function repair(ps: Parts, sil: Silhouette, p: Project, stuck: Set<string>): Adj
     }
     return adj;
   }
-  return extractJoints(raw, sil.shapes, sil.voids);
+  return extractJoints(raw, sil.shapes, sil.voids, sil.walls);
 }
 
 /** The step-2 pieces: what makePieces starts from, before any connectors. */
@@ -227,13 +228,25 @@ export interface Segmentation {
 }
 
 /**
- * Step 2: seeds -> cells, with cells too small to be pieces merged into a neighbour. No knobs.
+ * Step 2: seeds -> cells, with thin slivers handed across their cuts (slivers.ts) and cells too
+ * small to be pieces merged into a neighbour. No knobs.
  * Pieces from different regions stay apart when `splitWords` is on.
  */
 export function segment(sil: Silhouette, p: Project): Segmentation {
   const { raw, name, unit } = rawPartition(sil, p, p.piecing.seed);
-  const adj = repair({ raw, name, unit, split: p.piecing.splitWords }, sil, p, new Set());
-  return { raw, name, unit, adj };
+  const split = p.piecing.splitWords;
+  const ps = { raw, name, unit, split };
+  const lim = sliverLimits(p.piecing.minNeck);
+  const stuck = new Set<string>();
+  // Thin slivers go to the neighbour across their cut; merging the tiny pieces left over can make
+  // new ones, so the two take turns until the slivers stay put.
+  let adj: Adjacency | null = null;
+  for (let round = 0; round < 3; round++) {
+    const moved = fixSlivers(ps, lim, (a, b) => mayJoin(ps, a, b));
+    if (adj && !moved) break;
+    adj = repair(ps, sil, p, stuck);
+  }
+  return { raw, name, unit, adj: adj! };
 }
 
 /**
@@ -277,7 +290,7 @@ export function mergeSegments(seg: Segmentation, sil: Silhouette, pairs: [number
   const members = [...groups.values()];
   const raw = members.map((g) => shape.get(find(g[0]))!);
   return {
-    seg: { raw, name: members.map((g) => seg.name[g[0]]), unit: members.map((g) => seg.unit[g[0]]), adj: extractJoints(raw, sil.shapes, sil.voids) },
+    seg: { raw, name: members.map((g) => seg.name[g[0]]), unit: members.map((g) => seg.unit[g[0]]), adj: extractJoints(raw, sil.shapes, sil.voids, sil.walls) },
     members,
     applied,
   };

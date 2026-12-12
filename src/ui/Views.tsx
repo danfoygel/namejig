@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AcrylicScene } from './scene3d';
-import { design, hoverPiece, project, showDropped, status, update, view, type View } from '../state';
+import { design, hoverGap, hoverPiece, project, showDropped, status, update, view, type View } from '../state';
 import type { Connected, Design } from '../pipeline';
 import type { Project } from '../model';
 import type { Pt, Shape } from '../geom/types';
@@ -44,10 +44,90 @@ function Backdrop({ d }: { d: Design }) {
           <line x1="0" y1="0" x2="0" y2="2.2" stroke={EMPTY_LINE} stroke-width="0.5" />
         </pattern>
       </defs>
-      {/* L2's inner rings are empty: the pocket (gaps, counters, enclosed spaces) and the hanging holes */}
-      <P shapes={part(d, 'L2').flatMap((s) => s.holes.map((h) => ({ outer: h, holes: [] })))} fill="url(#emptyHatch)" />
-      <P shapes={part(d, 'L2')} fill={L2_FILL} stroke="#678" stroke-width="0.35" />
+      {/* the frame's inner rings are empty: the pocket (counters, the spaces around the letters) and the hanging holes */}
+      <P shapes={l2Frame(d).flatMap((s) => s.holes.map((h) => ({ outer: h, holes: [] })))} fill="url(#emptyHatch)" />
+      <P shapes={l2Frame(d)} fill={L2_FILL} stroke="#678" stroke-width="0.35" />
+      <Gaps d={d} />
     </>
+  );
+}
+
+/** L2's frame: its region less the gap islands glued into the pocket (which come last). */
+function l2Frame(d: Design): Shape[] {
+  const r = part(d, 'L2');
+  return r.slice(0, r.length - (d.gaps?.length ?? 0));
+}
+
+/** Gaps between letters: L2 stock cut out and glued into the pocket, drawn solid with a dashed cut line. */
+function Gaps({ d }: { d: Design }) {
+  const hover = hoverGap.value;
+  return (
+    <>
+      <defs>
+        <pattern id="gapDots" patternUnits="userSpaceOnUse" width="1.8" height="1.8">
+          <rect width="1.8" height="1.8" fill={GAP_FILL} />
+          <circle cx="0.9" cy="0.9" r="0.28" fill={GAP_LINE} fill-opacity="0.55" />
+        </pattern>
+      </defs>
+      {(d.gaps ?? []).map((g, i) => (
+        <P
+          shapes={[g.shape]}
+          fill="url(#gapDots)"
+          stroke={hover === i ? '#000' : GAP_LINE}
+          stroke-width={hover === i ? 0.6 : 0.4}
+          stroke-dasharray={hover === i ? undefined : '1.2 0.7'}
+          onMouseEnter={() => (hoverGap.value = i)}
+          onMouseLeave={() => (hoverGap.value = -1)}
+        >
+          <title>Gap between letters: cut from the L2 sheet and glued into the pocket</title>
+        </P>
+      ))}
+    </>
+  );
+}
+
+const gapThin = (neck: number | null) => neck !== null && neck < (project.value.frame.minWeb || 0);
+
+/** The hovered gap's size and narrowest neck, for a view bar (null when no gap is hovered). */
+function gapStatus(d: Design) {
+  const g = d.gaps?.[hoverGap.value];
+  if (!g) return null;
+  return (
+    <b class="hoverdims">
+      Gap between letters: {fmtLen(g.w)} × {fmtLen(g.h)} ·{' '}
+      {g.neck === null ? (
+        `no neck, ${fmtLen(g.thick)} at its thickest`
+      ) : (
+        <span class={gapThin(g.neck) ? 'warn' : undefined} title={gapThin(g.neck) ? `Thinner than the min frame neck (${fmtLen(project.value.frame.minWeb)}): it may snap` : undefined}>
+          narrowest neck {fmtLen(g.neck, 2)}
+        </span>
+      )}
+    </b>
+  );
+}
+
+/** The hovered gap: its bounding box, and its narrowest neck ringed. */
+function GapHover({ d }: { d: Design }) {
+  const g = d.gaps?.[hoverGap.value];
+  if (!g) return null;
+  const fs = d.frame.cover.w / 60;
+  const color = gapThin(g.neck) ? DROPPED : NECK;
+  const halo = { stroke: '#fff', 'stroke-width': fs * 0.25, 'paint-order': 'stroke', 'stroke-linejoin': 'round' } as const;
+  const at = g.neckAt;
+  const r = g.neck !== null ? Math.max(g.neck / 2, 0.6) : 0;
+  return (
+    <g pointer-events="none">
+      <PieceDims b={bboxOf([g.shape])} fs={fs} />
+      {at && g.neck !== null && (
+        <>
+          <circle cx={at.x} cy={at.y} r={r} fill={color} fill-opacity="0.35" stroke="#fff" stroke-width="0.9" />
+          <circle cx={at.x} cy={at.y} r={r} fill="none" stroke={color} stroke-width="0.45" />
+          <text x={at.x} y={at.y + r + fs * 1.05} font-size={fs * 0.85} font-weight="600" text-anchor="middle" fill={color} {...halo}>
+            neck {fmtLen(g.neck, 2)}
+          </text>
+        </>
+      )}
+    </g>
   );
 }
 
@@ -63,6 +143,7 @@ function Overlay({ d }: { d: Design }) {
       ))}
       <P shapes={frontEngrave} fill="#3a6fd8" fill-opacity="0.7" />
       {showDropped.value && <DroppedMarks shapes={d.dropped ?? []} />}
+      <GapHover d={d} />
     </>
   );
 }
@@ -151,15 +232,15 @@ export function WordsView() {
   const counts = editCounts(p);
   const status = () => {
     if (!editing)
-      return hb ? (
+      return gapStatus(d) ?? (hb ? (
         <b class="hoverdims">
           {text(hover)}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
         </b>
       ) : d.approx ? (
         <span class="warn">quick estimate, working out the exact welds…</span>
       ) : (
-        'hover a word for its size'
-      );
+        'hover a word or a gap between letters for its size'
+      ));
     if (!selGlyph) return 'click a letter to reshape it';
     const l = sel!;
     const act = (label: string, title: string, f: () => void) => (
@@ -255,13 +336,14 @@ export function SegmentsView() {
         </label>
         <span class="muted">
           {seg.pieces.length} pieces · {seg.jointCount} joints{seg.merged ? ` · ${seg.merged} merged by hand` : ''} · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
-          {hb && sel < 0 ? (
-            <b class="hoverdims">
-              Piece {hover + 1}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
-            </b>
-          ) : (
-            hint
-          )}
+          {gapStatus(d) ??
+            (hb && sel < 0 ? (
+              <b class="hoverdims">
+                Piece {hover + 1}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
+              </b>
+            ) : (
+              hint
+            ))}
         </span>
       </div>
       <svg class="canvas" viewBox={coverBox(d)} preserveAspectRatio="xMidYMid meet">
@@ -367,17 +449,18 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
             </>
           )}
           L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
-          {hb ? (
-            <b class="hoverdims">
-              Piece {hover + 1}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
-            </b>
-          ) : mode === 'colours' ? (
-            'click a piece to change its colour'
-          ) : mode === 'connectors' ? (
-            'pieces are uncoloured until step 4'
-          ) : (
-            'hover a piece for its size'
-          )}
+          {gapStatus(d) ??
+            (hb ? (
+              <b class="hoverdims">
+                Piece {hover + 1}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
+              </b>
+            ) : mode === 'colours' ? (
+              'click a piece to change its colour'
+            ) : mode === 'connectors' ? (
+              'pieces are uncoloured until step 4'
+            ) : (
+              'hover a piece for its size'
+            ))}
         </span>
       </div>
       <svg class="canvas" viewBox={coverBox(d)} preserveAspectRatio="xMidYMid meet">
@@ -433,6 +516,10 @@ export const DROPPED = '#8e24aa';
 const L2_FILL = '#dde7ee';
 const EMPTY_BG = '#fbfcfd';
 const EMPTY_LINE = '#b9c6d0';
+// gaps between letters: L2 stock glued into the pocket
+const GAP_FILL = '#c4d7e6';
+const GAP_LINE = '#3d6a8e';
+const NECK = '#e0661a';
 
 function Toggle(props: { on: boolean; set: (v: boolean) => void; color: string; count: number; label?: string; title: string; children: preact.ComponentChildren }) {
   const disabled = props.count === 0 && !props.on;

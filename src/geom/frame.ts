@@ -1,6 +1,7 @@
 // Frame / cover parts. Body coords: L1 occupies [0,W]x[0,H].
 import type { Project } from '../model';
 import type { Pt, Shape } from './types';
+import { betweenLetterGaps, describeGaps, glyphsBeside, type GapInfo } from './gaps';
 import { circle, cleanShapes, difference, intersect, offset, opening, rect, ringBBox, shapeArea, shapesArea, union } from './clip';
 
 export type Role = 'L1' | 'L2' | 'L3' | 's3b' | 's3c' | 'piece';
@@ -31,16 +32,24 @@ export interface L2Geom {
   /** L2 material */
   region: Shape[];
   /**
-   * Parts of the frame that would hang off the rest by a neck thinner than `frame.minWeb`. They are
-   * cut away with the pocket and left empty, so (like counters) they hold no piece in place.
+   * Parts of the frame that would hang off the rest by a neck thinner than `frame.minWeb`, in a bay
+   * of a single letter. They are cut away with the pocket and left empty, so (like counters) they
+   * hold no piece in place. (Those between letters are glued back in: see `gaps`.)
    */
   dropped: Shape[];
   holes: Pt[];
   holeShapes: Shape[];
+  /** gaps between letters, cut from L2 stock and glued into the pocket (also in `region`) */
+  gaps: GapInfo[];
 }
 
-/** L2: the body less the pocket and hanging holes, less any part that hangs by a thin neck. */
-export function buildL2(p: Project, W: number, H: number, pocket: Shape[]): L2Geom {
+/**
+ * L2: the body less the pocket and hanging holes, less any part that hangs by a thin neck. The gaps
+ * between letters (`glyphs`: each letter's outline) come back as islands glued into the pocket:
+ * spaces the letters enclose, and parts of the frame cut off at a thin neck between two letters.
+ * The spaces inside one letter (counters, and its bays cut off at a thin neck) stay empty.
+ */
+export function buildL2(p: Project, W: number, H: number, pocket: Shape[], glyphs: Shape[][] = []): L2Geom {
   const o = p.frame.overhang,
     hp = p.frame.holes;
   const holes: Pt[] = [
@@ -53,7 +62,13 @@ export function buildL2(p: Project, W: number, H: number, pocket: Shape[]): L2Ge
   const pocketCut = offset(pocketFilled, p.fit.pocketGap);
   const full = difference([rect(-o, 0, W + 2 * o, H)], [...pocketCut, ...holeShapes]);
   const { kept, dropped } = flimsyParts(full, p.frame.minWeb ?? 0);
-  return { region: kept, dropped, holes, holeShapes };
+  const g = p.fit.pocketGap;
+  const between = dropped.filter((s) => glyphsBeside(s, glyphs, g + 0.25) >= 2);
+  // a part cut off between letters: cut apart from the frame, with the pocket clearance to it
+  const bays = between.length ? difference(between, offset(kept, g)) : [];
+  const enclosed = offset(betweenLetterGaps(pocket, glyphs), -g);
+  const gaps = describeGaps([...enclosed, ...bays]);
+  return { region: [...kept, ...gaps.map((x) => x.shape)], dropped: dropped.filter((s) => !between.includes(s)), holes, holeShapes, gaps };
 }
 
 /**

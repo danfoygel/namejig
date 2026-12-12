@@ -139,9 +139,9 @@ describe('layouts', () => {
     const p = defaultProject();
     // found by search: attempt 1 leaves a joint without a unique knob, and attempt 2 certifies
     p.names = [{ text: 'Dan' }];
-    p.piecing.pieceSize = 23;
-    p.piecing.algorithm = 'grid';
-    p.piecing.seed = 3;
+    p.piecing.pieceSize = 20;
+    p.piecing.algorithm = 'letter';
+    p.piecing.seed = 6;
     const first = await computeDesign(p, () => {});
     expect(first.pieceResult!.proof.variant).toBe(0);
     const s1 = layoutScore(first.pieceResult!);

@@ -117,8 +117,10 @@ function resolveTJunctions(rings: Ring[]): Ring[] {
 /**
  * `voids`: regions beside the silhouette's outer ring where the frame has been cut away. An outer
  * edge inside one holds nothing, so it counts as a counter edge, not a wall.
+ * `walls`: holes of the silhouette filled with glued-in L2 islands. A hole edge inside one holds the
+ * piece like the frame does, so it counts as a wall.
  */
-export function extractJoints(pieces: Shape[], silhouette: Shape[], voids: Shape[] = []): Adjacency {
+export function extractJoints(pieces: Shape[], silhouette: Shape[], voids: Shape[] = [], walls: Shape[] = []): Adjacency {
   const rings = resolveTJunctions(pieces.map((p) => p.outer));
   const segs: { a: Pt; b: Pt; piece: number }[] = [];
   const hash = new SegHash(1.5);
@@ -177,6 +179,7 @@ export function extractJoints(pieces: Shape[], silhouette: Shape[], voids: Shape
       }
     }
     if (best === 'wall' && voids.some((v) => pointInShape(m, v))) return 'counter';
+    if (best === 'counter' && walls.some((v) => pointInShape(m, v))) return 'wall';
     return best;
   };
 
