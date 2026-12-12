@@ -4,7 +4,8 @@ import type { Pt, Shape } from './types';
 import { betweenLetterGaps, describeGaps, glyphsBeside, type GapInfo } from './gaps';
 import { circle, cleanShapes, difference, intersect, offset, opening, rect, ringBBox, shapeArea, shapesArea, union } from './clip';
 
-export type Role = 'L1' | 'L2' | 'L3' | 's3b' | 's3c' | 'piece';
+/** `gap`: a gap between letters, cut from L2 stock and glued into the pocket */
+export type Role = 'L1' | 'L2' | 'L3' | 's3b' | 's3c' | 'piece' | 'gap';
 
 export interface Part {
   id: string;
@@ -39,7 +40,7 @@ export interface L2Geom {
   dropped: Shape[];
   holes: Pt[];
   holeShapes: Shape[];
-  /** gaps between letters, cut from L2 stock and glued into the pocket (also in `region`) */
+  /** gaps between letters, cut from L2 stock and glued into the pocket (parts of their own) */
   gaps: GapInfo[];
 }
 
@@ -68,7 +69,7 @@ export function buildL2(p: Project, W: number, H: number, pocket: Shape[], glyph
   const bays = between.length ? difference(between, offset(kept, g)) : [];
   const enclosed = offset(betweenLetterGaps(pocket, glyphs), -g);
   const gaps = describeGaps([...enclosed, ...bays]);
-  return { region: [...kept, ...gaps.map((x) => x.shape)], dropped: dropped.filter((s) => !between.includes(s)), holes, holeShapes, gaps };
+  return { region: kept, dropped: dropped.filter((s) => !between.includes(s)), holes, holeShapes, gaps };
 }
 
 /**
@@ -134,6 +135,8 @@ export function buildFrame(p: Project, W: number, H: number, pocket: Shape[], en
     scores: [],
     engrave: [],
   });
+  // the gaps between letters: cut from L2 stock, each its own part, glued into the pocket
+  l2.gaps.forEach((g, i) => parts.push({ id: `G${i + 1}`, label: `Gap ${i + 1}`, role: 'gap', region: [g.shape], scores: [], engrave: [] }));
 
   // L3 cover with U-slot tongues.
   const cx0 = -o - s,
