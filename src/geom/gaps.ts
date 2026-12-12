@@ -19,25 +19,36 @@ export interface GapInfo {
   neckAt: Pt | null;
   /** its thickest part: the widest disc that fits */
   thick: number;
+  /**
+   * A space the letters enclose: cut in place from the scrap that L2's pocket cut leaves (see
+   * `scrapCuts`), so it is not nested on its own. (A part of the frame cut off between letters is.)
+   */
+  inPocket?: boolean;
 }
 
 /** Islands smaller than this (mm²) are too small to cut and glue: they stay empty. */
-const MIN_AREA = 1;
+export const MIN_AREA = 1;
 
 /**
  * The holes of `silhouette` that lie inside no glyph's outline (a counter of one letter lies inside
  * that letter's outer ring).
  */
 export function betweenLetterGaps(silhouette: Shape[], glyphs: Shape[][]): Shape[] {
+  return splitHoles(silhouette, glyphs).between;
+}
+
+/** The holes of `silhouette`, split into the gaps between letters and the counters of one letter. */
+export function splitHoles(silhouette: Shape[], glyphs: Shape[][]): { between: Shape[]; counters: Shape[] } {
   const outlines = glyphs.flatMap((g) => g.map((s) => ({ outer: s.outer, holes: [] as Pt[][] })));
-  const out: Shape[] = [];
+  const between: Shape[] = [];
+  const counters: Shape[] = [];
   for (const s of silhouette)
     for (const h of s.holes) {
       const hole: Shape = { outer: h, holes: [] };
       const p = interiorPoint(hole);
-      if (!outlines.some((o) => pointInShape(p, o))) out.push(hole);
+      (outlines.some((o) => pointInShape(p, o)) ? counters : between).push(hole);
     }
-  return out;
+  return { between, counters };
 }
 
 /** How many of `glyphs` come within `reach` of `region` (a bay of one letter borders just that one). */
