@@ -138,10 +138,10 @@ describe('layouts', () => {
   it('builds one connector attempt per run on the same pieces, and "Try again" can find a better one', async () => {
     const p = defaultProject();
     // found by search: attempt 1 leaves a joint without a unique knob, and attempt 2 certifies
-    p.names = [{ text: 'Dan' }];
+    p.names = [{ text: 'Bo' }];
     p.piecing.pieceSize = 20;
-    p.piecing.algorithm = 'letter';
-    p.piecing.seed = 6;
+    p.piecing.algorithm = 'grid';
+    p.piecing.seed = 5;
     const first = await computeDesign(p, () => {});
     expect(first.pieceResult!.proof.variant).toBe(0);
     const s1 = layoutScore(first.pieceResult!);
