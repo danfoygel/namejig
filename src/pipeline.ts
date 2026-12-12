@@ -4,7 +4,7 @@ import type { Pt, Shape } from './geom/types';
 import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/text';
 import { arrange, NOMINAL_EM, reshapeLetters, sizeAndPlace, type Silhouette } from './geom/layout';
 import { buildFrame, buildL2, type FrameGeom, type Part } from './geom/frame';
-import type { GapInfo } from './geom/gaps';
+import { neckOf, type GapInfo } from './geom/gaps';
 import { makePieces, mergeSegments, minJointLen, rawPartition, segment, type PieceResult, type Progress } from './geom/piecing';
 import { colorPieces, minColors, type MinColors } from './geom/color';
 import { nest, applyPlacement, type NestResult } from './geom/nest';
@@ -64,7 +64,18 @@ export type PieceSummary = Omit<PieceResult, 'raw' | 'pieces' | 'knobs' | 'cuts'
   shortCuts: Pt[][];
   /** pieces that share a joint, per piece (they must differ in colour) */
   neighbors: number[][];
+  /** each piece's narrowest neck, for the hover readout and the thin-neck highlight */
+  necks: PieceNeck[];
 };
+
+/**
+ * A piece's narrowest neck: the thinnest material joining two parts of it (a knob's stem, or the
+ * wall beside a socket), and where it is. Null when nothing narrower than its thickest part joins two parts.
+ */
+export interface PieceNeck {
+  neck: number | null;
+  at: Pt | null;
+}
 
 /**
  * Everything built up to `stage` (a later stage includes all of an earlier one). The frame is built
@@ -319,6 +330,14 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   design.pieces = pr.pieces.map((s, i) => ({ shape: s, color: '', name: pr.name[i] }));
   design.pieceKey = hash(pieceKey);
   const minJoint = minJointLen({ minNeck: p.piecing.minNeck, minWall: p.piecing.minWall, lockMargin: p.piecing.lockMargin });
+  progress('Measuring necks', 0);
+  const necks = cached(`necks|${pieceKey}`, () =>
+    pr.pieces.map((s, i): PieceNeck => {
+      progress('Measuring necks', i / pr.pieces.length);
+      const n = neckOf(s);
+      return { neck: n.neck, at: n.neckAt };
+    }),
+  );
   design.pieceResult = {
     name: pr.name,
     lock: pr.lock,
@@ -333,6 +352,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     minJoint,
     shortCuts: pr.joints.filter((j) => j.length < minJoint && pr.cuts[j.id]).map((j) => pr.cuts[j.id]),
     neighbors: adjacent,
+    necks,
   };
   if (stage === 3) return done();
 

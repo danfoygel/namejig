@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'preact/hooks';
 import { design, hoverPiece, project, showSmallPieces, smallPieceMin, smallPieces } from '../state';
 import { bboxOf } from './svg';
-import { fmtLen } from './controls';
+import { fmtLen, ThresholdToggle } from './controls';
 import { SMALL_PIECE, stockColor } from './Views';
 
 const IN = 25.4;
@@ -127,40 +126,16 @@ export function PieceScatter() {
 
 /** Checkbox and threshold: highlight the pieces narrower or shorter than it, here and in the view. */
 function SmallPiecesToggle({ count }: { count: number | null }) {
-  const inches = project.value.ui.units === 'in';
-  const f = inches ? IN : 1;
-  const min = smallPieceMin.value;
-  const fmt = (mm: number) => `${+(mm / f).toFixed(inches ? 2 : 1)}`;
-  const [text, setText] = useState(fmt(min));
-  useEffect(() => setText(fmt(min)), [min, inches]);
-  const commit = (t: string) => {
-    const v = parseFloat(t);
-    if (!(v > 0)) return setText(fmt(min));
-    smallPieceMin.value = v * f;
-    // setting a threshold means the user wants to see it
-    showSmallPieces.value = true;
-  };
   return (
-    <div class="smallpieces" title="Highlight, here and in the view, every piece whose bounding box is narrower or shorter than this">
-      <label>
-        <input type="checkbox" checked={showSmallPieces.value} onChange={() => (showSmallPieces.value = !showSmallPieces.value)} />
-        <i class="swatch" style={{ background: SMALL_PIECE }} /> Highlight pieces where either dimension is
-      </label>{' '}
-      <span class="nowrap">
-        less than{' '}
-        <input
-          type="number"
-          value={text}
-          step={inches ? 0.05 : 0.5}
-          min={0}
-          aria-label={`Small-piece threshold (${inches ? 'in' : 'mm'})`}
-          onInput={(e) => setText((e.target as HTMLInputElement).value)}
-          onChange={(e) => commit((e.target as HTMLInputElement).value)}
-          onKeyDown={(e) => e.key === 'Enter' && commit((e.target as HTMLInputElement).value)}
-        />{' '}
-        {inches ? 'in' : 'mm'}
-        {count !== null && <b> ({count})</b>}
-      </span>
-    </div>
+    <ThresholdToggle
+      on={showSmallPieces}
+      min={smallPieceMin}
+      color={SMALL_PIECE}
+      count={count}
+      lead="Highlight pieces where either dimension is"
+      cmp="less than"
+      what="Small-piece threshold"
+      title="Highlight, here and in the view, every piece whose bounding box is narrower or shorter than this"
+    />
   );
 }

@@ -40,6 +40,17 @@ export function smallPieces(dims: { w: number; h: number }[]): Set<number> {
   dims.forEach((b, i) => (b.w < min || b.h < min) && s.add(i));
   return s;
 }
+/** highlight step-3 pieces whose narrowest neck is under thinNeckMin (mm), in the design view (session only) */
+export const showThinNecks = signal(false);
+export const thinNeckMin = signal(3);
+/** Indices of the pieces whose narrowest neck is under the thin-neck threshold, when that highlight is on. */
+export function thinNecks(necks: { neck: number | null }[]): Set<number> {
+  const s = new Set<number>();
+  if (!showThinNecks.value) return s;
+  const min = thinNeckMin.value;
+  necks.forEach((n, i) => n.neck !== null && n.neck < min && s.add(i));
+  return s;
+}
 export const status = signal<{ busy: boolean; stage: string; frac: number; error: string; ms: number }>({
   busy: false,
   stage: '',
