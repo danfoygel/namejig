@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AcrylicScene } from './scene3d';
-import { design, hoverGap, hoverPiece, project, showDropped, showShortJoints, smallPieces, status, update, view, type View } from '../state';
+import { design, hoverGap, hoverPiece, project, showDropped, showShortJoints, showThinNecks, smallPieces, status, thinNeckMin, thinNecks, update, view, type View } from '../state';
 import type { Connected, Design } from '../pipeline';
 import { minKnobJoint } from '../geom/piecing/knobs';
 import type { Project } from '../model';
@@ -113,21 +113,26 @@ function GapHover({ d }: { d: Design }) {
   const g = d.gaps?.[hoverGap.value];
   if (!g) return null;
   const fs = d.frame.cover.w / 60;
-  const color = gapThin(g.neck) ? DROPPED : NECK;
-  const halo = { stroke: '#fff', 'stroke-width': fs * 0.25, 'paint-order': 'stroke', 'stroke-linejoin': 'round' } as const;
-  const at = g.neckAt;
-  const r = g.neck !== null ? Math.max(g.neck / 2, 0.6) : 0;
   return (
     <g pointer-events="none">
       <PieceDims b={bboxOf([g.shape])} fs={fs} />
-      {at && g.neck !== null && (
-        <>
-          <circle cx={at.x} cy={at.y} r={r} fill={color} fill-opacity="0.35" stroke="#fff" stroke-width="0.9" />
-          <circle cx={at.x} cy={at.y} r={r} fill="none" stroke={color} stroke-width="0.45" />
-          <text x={at.x} y={at.y + r + fs * 1.05} font-size={fs * 0.85} font-weight="600" text-anchor="middle" fill={color} {...halo}>
-            neck {fmtLen(g.neck, 2)}
-          </text>
-        </>
+      {g.neckAt && g.neck !== null && <NeckMark at={g.neckAt} neck={g.neck} color={gapThin(g.neck) ? DROPPED : NECK} fs={fs} label />}
+    </g>
+  );
+}
+
+/** A neck ringed (a circle as wide as the neck, so tiny ones stay visible), optionally labelled with its width. */
+function NeckMark({ at, neck, color, fs, label }: { at: Pt; neck: number; color: string; fs: number; label?: boolean }) {
+  const r = Math.max(neck / 2, 0.6);
+  const halo = { stroke: '#fff', 'stroke-width': fs * 0.25, 'paint-order': 'stroke', 'stroke-linejoin': 'round' } as const;
+  return (
+    <g pointer-events="none">
+      <circle cx={at.x} cy={at.y} r={r} fill={color} fill-opacity="0.35" stroke="#fff" stroke-width="0.9" />
+      <circle cx={at.x} cy={at.y} r={r} fill="none" stroke={color} stroke-width="0.45" />
+      {label && (
+        <text x={at.x} y={at.y + r + fs * 1.05} font-size={fs * 0.85} font-weight="600" text-anchor="middle" fill={color} {...halo}>
+          neck {fmtLen(neck, 2)}
+        </text>
       )}
     </g>
   );
@@ -405,22 +410,40 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
   const clash = colours ? [...new Set(d.colorConflicts.flat())] : [];
   // joints too short for any knob (the length the sidebar shows), when that highlight is on
   const shortCuts = knobs && showShortJoints.value ? r.shortCuts : [];
+  // pieces whose narrowest neck is under the sidebar's threshold, when that highlight is on
+  const thin = knobs ? [...thinNecks(r.necks)] : [];
   // fade the pieces while a problem overlay is on, so the highlights stand out
-  const dim = (knobs && ((showFailed && noKnob > 0) || (showLock && lockPieces.length > 0) || shortCuts.length > 0)) || (showClash && clash.length > 0);
+  const dim =
+    (knobs && ((showFailed && noKnob > 0) || (showLock && lockPieces.length > 0) || shortCuts.length > 0 || thin.length > 0)) || (showClash && clash.length > 0);
   const palette = p.materials.stock.filter((s) => s.forPieces).map((s) => s.id);
+  // step through the colours none of the piece's neighbours wear (all of them if every one is taken)
   const cycle = (i: number) => {
     const cur = d.pieces[i].color;
-    const next = palette[(palette.indexOf(cur) + 1) % palette.length];
-    update((q) => {
-      if (q.colors.overrideKey !== d.pieceKey) {
-        q.colors.overrides = {};
-        q.colors.overrideKey = d.pieceKey;
+    const taken = new Set(r.neighbors[i].map((j) => d.pieces[j].color));
+    const free = palette.filter((c) => !taken.has(c));
+    const ring = free.length ? free : palette;
+    const at = palette.indexOf(cur);
+    let next = cur;
+    for (let k = 1; k <= palette.length; k++) {
+      const c = palette[(at + k) % palette.length];
+      if (ring.includes(c)) {
+        next = c;
+        break;
       }
-      q.colors.overrides[String(i)] = next;
+    }
+    if (next === cur) return;
+    // pin every piece to the colour it shows now, so the click changes this piece and nothing else
+    update((q) => {
+      q.colors.overrides = Object.fromEntries(d.pieces.map((pc, k) => [String(k), k === i ? next : pc.color]));
+      q.colors.overrideKey = d.pieceKey;
     });
   };
   const hover = hoverPiece.value;
   const hb = hover >= 0 && d.pieces[hover] ? bboxOf([d.pieces[hover].shape]) : null;
+  // the hovered piece's narrowest neck, shown with the connectors (steps 3 and 5)
+  const hn = knobs && hb ? r.necks[hover] : null;
+  const neckColor = (n: number) => (showThinNecks.value && n < thinNeckMin.value ? THIN_NECK : NECK);
+  const fs = d.frame.cover.w / 60;
   return (
     <div class="viewwrap">
       <div class="viewbar">
@@ -474,6 +497,7 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
             (hb ? (
               <b class="hoverdims">
                 Piece {hover + 1}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
+                {hn && (hn.neck === null ? ' · no narrow neck' : <> · narrowest neck <span style={{ color: neckColor(hn.neck) }}>{fmtLen(hn.neck, 2)}</span></>)}
               </b>
             ) : mode === 'colours' ? (
               'click a piece to change its colour'
@@ -524,6 +548,17 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
           {shortCuts.map((c) => (
             <JointMark pts={c} color={SHORT_JOINT} />
           ))}
+          {thin.length > 0 && (
+            <>
+              <P shapes={thin.map((i) => d.pieces[i].shape)} fill={THIN_NECK} fill-opacity="0.35" stroke="#fff" stroke-width="1.4" />
+              <P shapes={thin.map((i) => d.pieces[i].shape)} fill="none" stroke={THIN_NECK} stroke-width="0.7" />
+              {thin.map((i) => {
+                const n = r.necks[i];
+                return n.at && n.neck !== null && i !== hover && <NeckMark at={n.at} neck={n.neck} color={THIN_NECK} fs={fs} />;
+              })}
+            </>
+          )}
+          {hn?.at && hn.neck !== null && <NeckMark at={hn.at} neck={hn.neck} color={neckColor(hn.neck)} fs={fs} label />}
         </g>
       </svg>
     </div>
@@ -538,6 +573,7 @@ const CLASH = '#e0004d';
 const PREMERGE = '#1f5fd6';
 export const DROPPED = '#8e24aa';
 export const SMALL_PIECE = '#e53935';
+export const THIN_NECK = '#c62828';
 // design view: the L2 frame is solid; the empty spaces in it are hatched
 const L2_FILL = '#dde7ee';
 const EMPTY_BG = '#fbfcfd';

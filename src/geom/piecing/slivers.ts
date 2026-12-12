@@ -534,24 +534,36 @@ export function straightenJoints(raw: Shape[], joints: JointLine[], lim: SliverL
     const p = pts[0],
       q = pts[pts.length - 1];
     if (Math.hypot(q.x - p.x, q.y - p.y) < 0.5) continue;
-    // (the two together may ring a counter: only each new piece must be free of holes)
-    const U = cleanShapes(union([raw[a]], [raw[b]])).filter((s) => shapeArea(s) > 0.05);
-    if (U.length !== 1) continue;
     // the material between the old cut and the straight one (both lobes, if the line crosses it)
-    const L = cleanShapes(union([{ outer: pts, holes: [] }])).filter((s) => shapeArea(s) > 1e-4);
-    if (!L.length || difference(L, U).some((s) => shapeArea(s) > 0.01)) continue;
-    const fromA = intersect(L, [raw[a]]),
-      fromB = intersect(L, [raw[b]]);
-    const na = cleanShapes(union(difference([raw[a]], fromA), fromB)).filter((s) => shapeArea(s) > 0.05);
-    if (na.length !== 1 || na[0].holes.length) continue;
-    // b from what is left, so the two share the straight edge exactly
-    const nb = cleanShapes(difference(U, na)).filter((s) => shapeArea(s) > 0.05);
-    if (nb.length !== 1 || nb[0].holes.length) continue;
-    if (badness(na[0], lim) + badness(nb[0], lim) > badness(raw[a], lim) + badness(raw[b], lim) + 0.01) continue;
-    raw[a] = na[0];
-    raw[b] = nb[0];
+    const two = swapAcross(raw[a], raw[b], pts, lim);
+    if (!two) continue;
+    [raw[a], raw[b]] = two;
     touched.add(a).add(b);
     n++;
   }
   return n;
+}
+
+/**
+ * Pieces a and b with the material inside the closed ring `loop` changing sides: what lay in a goes
+ * to b and the other way round. `loop` runs along the old cut between them and back along the new
+ * one (both lobes count, if the two cross), so this redraws the cut. Null if the loop leaves a ∪ b,
+ * if either piece would not come out whole and free of holes, or if the two would be more fragile
+ * together (more sliver, or a wrapped notch).
+ */
+export function swapAcross(a: Shape, b: Shape, loop: Pt[], lim: SliverLimits): [Shape, Shape] | null {
+  // (the two together may ring a counter: only each new piece must be free of holes)
+  const U = cleanShapes(union([a], [b])).filter((s) => shapeArea(s) > 0.05);
+  if (U.length !== 1) return null;
+  const L = cleanShapes(union([{ outer: loop, holes: [] }])).filter((s) => shapeArea(s) > 1e-4);
+  if (!L.length || difference(L, U).some((s) => shapeArea(s) > 0.01)) return null;
+  const fromA = intersect(L, [a]),
+    fromB = intersect(L, [b]);
+  const na = cleanShapes(union(difference([a], fromA), fromB)).filter((s) => shapeArea(s) > 0.05);
+  if (na.length !== 1 || na[0].holes.length) return null;
+  // b from what is left, so the two share the new edge exactly
+  const nb = cleanShapes(difference(U, na)).filter((s) => shapeArea(s) > 0.05);
+  if (nb.length !== 1 || nb[0].holes.length) return null;
+  if (badness(na[0], lim) + badness(nb[0], lim) > badness(a, lim) + badness(b, lim) + 0.01) return null;
+  return [na[0], nb[0]];
 }

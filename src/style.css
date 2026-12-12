@@ -557,11 +557,11 @@ table.stock input[type='checkbox'] {
   stroke-opacity: 0.5;
   stroke-dasharray: 3 2;
 }
-.smallpieces {
+.threshold {
   margin-top: 6px;
   line-height: 1.7;
 }
-.smallpieces input[type='number'] {
+.threshold input[type='number'] {
   width: 64px;
 }
 .nowrap {

@@ -65,12 +65,12 @@ export function describeGaps(islands: Shape[]): GapInfo[] {
 }
 
 /**
- * The narrowest neck of a shape, by morphological opening: an opening at width w keeps only what a
+ * The narrowest neck of a shape (a gap island, or a puzzle piece), by morphological opening: an opening at width w keeps only what a
  * disc of diameter w can reach, so it splits the shape at its first neck narrower than w, while
  * thin tips (which join nothing) just shrink away. The first w at which the opening falls apart is
  * the neck; the w at which it vanishes is the shape's thickness.
  */
-function neckOf(shape: Shape): { neck: number | null; neckAt: Pt | null; thick: number } {
+export function neckOf(shape: Shape): { neck: number | null; neckAt: Pt | null; thick: number } {
   const tol = 0.02;
   const s = cleanShapes([shape], tol);
   const open = (w: number) => opening(s, w, tol).filter((c) => shapeArea(c) > 1e-4);

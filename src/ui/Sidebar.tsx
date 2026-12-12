@@ -1,11 +1,11 @@
-import { design, designBasis, goStep, project, showShortJoints, shownBasis, status, trial, tryAgain, update } from '../state';
+import { design, designBasis, goStep, project, showShortJoints, showThinNecks, shownBasis, status, thinNeckMin, thinNecks, trial, tryAgain, update } from '../state';
 import { layoutScore, pieceBasis } from '../layouts';
 import { coloured, connected, type Coloured, type Connected } from '../pipeline';
 import { minKnobJoint } from '../geom/piecing/knobs';
-import { Len, Num, Section, Select, Slider, fmtLen } from './controls';
+import { Len, Num, Section, Select, Slider, ThresholdToggle, fmtLen } from './controls';
 import { FontPicker } from './FontPicker';
 import { Thumb } from './svg';
-import { SHORT_JOINT } from './Views';
+import { SHORT_JOINT, THIN_NECK } from './Views';
 import { PieceScatter } from './PieceScatter';
 import { editCounts } from './LetterEditor';
 import type { Algorithm, Arrangement, SizingMode, Step, Stock } from '../model';
@@ -366,12 +366,21 @@ function ColoursStep() {
       <Section title="Colouring" open>
         {ok && <MinColorsNote />}
         <div class="row">
-          <button onClick={() => update((q) => void (q.colors.seed = 1 + Math.floor(Math.random() * 99999)))}>🎲 Re-colour</button>
+          <button
+            onClick={() =>
+              update((q) => {
+                q.colors.seed = 1 + Math.floor(Math.random() * 99999);
+                q.colors.overrides = {};
+              })
+            }
+          >
+            🎲 Re-colour
+          </button>
           <button disabled={!Object.keys(p.colors.overrides).length} onClick={() => update((q) => void (q.colors.overrides = {}))}>
             Clear my changes
           </button>
         </div>
-        <div class="muted small">Re-colour deals the colours out again so no two touching pieces match. Click a piece in the view to cycle its colour by hand.</div>
+        <div class="muted small">Re-colour deals all the colours out again (dropping your changes) so no two touching pieces match. Click a piece in the view to cycle it through the colours its neighbours aren’t using; nothing else changes.</div>
       </Section>
     </>
   );
@@ -405,6 +414,7 @@ function ConnectorsStep() {
         {t.message && t.basis === pieceBasis(p) && <div class="muted small">{t.message}</div>}
         <KnobLimits />
         <ShortJoints step={3} />
+        <ThinNecks />
         <Num label="False-fit τ" unit="mm" value={p.proof.tau} step={0.05} min={0.2} onChange={(v) => update((q) => void (q.proof.tau = v))} title="Every cut between two pieces must differ from every other cut, and from its own mirror image, by more than this (Hausdorff, any rotation/flip)" />
         <div class="muted small">
           Min neck {p.piecing.minNeck} mm is set in step 1 (it also sets the welds). Too many joints without a knob? Larger pieces (step 2), a lower τ or a bolder font leave more room.
@@ -451,6 +461,25 @@ function ShortJoints({ step }: { step: 2 | 3 }) {
         <i class="swatch" style={{ background: SHORT_JOINT }} /> Highlight shorter joints{short !== null ? ` (${short})` : ''}
       </label>
     </>
+  );
+}
+
+/** Highlight the pieces whose narrowest neck (a knob's stem, a wall beside a socket) is under a threshold. */
+function ThinNecks() {
+  const d = design.value;
+  const count = showThinNecks.value && connected(d) && d.stage >= 3 ? thinNecks(d.pieceResult.necks).size : null;
+  return (
+    <ThresholdToggle
+      on={showThinNecks}
+      min={thinNeckMin}
+      color={THIN_NECK}
+      count={count}
+      lead="Highlight pieces with necks"
+      cmp="narrower than"
+      what="Thin-neck threshold"
+      stepIn={0.01}
+      title="Highlight in the view every piece whose narrowest neck (the thinnest material joining two parts of it, such as a knob's stem or the wall beside a socket) is narrower than this. Hover a piece for its neck."
+    />
   );
 }
 
