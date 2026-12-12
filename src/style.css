@@ -395,6 +395,12 @@ table.stock input[type='checkbox'] {
   flex-direction: column;
   gap: 2px;
 }
+.msgtoggle {
+  margin-left: 10px;
+  color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
 .viewwrap {
   flex: 1;
   display: flex;

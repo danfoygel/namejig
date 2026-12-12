@@ -1,9 +1,9 @@
-import { design, download, goStep, project, requestZip, status, trial, update, view } from './state';
+import { design, download, goStep, project, requestZip, showDropped, status, trial, update, view } from './state';
 import { STEPS, Sidebar } from './ui/Sidebar';
-import { Views } from './ui/Views';
+import { DROPPED, Views } from './ui/Views';
 import { defaultProject } from './model';
 import { migrate } from './state';
-import { connected } from './pipeline';
+import { connected, DROPPED_NOTE } from './pipeline';
 
 export function App() {
   const s = status.value;
@@ -117,7 +117,15 @@ export function App() {
                 <div class="err">⛔ {e}</div>
               ))}
               {d.warnings.map((w) => (
-                <div class="warn">⚠ {w}</div>
+                <div class="warn">
+                  ⚠ {w}
+                  {w.includes(DROPPED_NOTE) && d.dropped.length > 0 && (
+                    <label class="msgtoggle" title="Outline the cut-away parts of the L2 frame on the design">
+                      <input type="checkbox" checked={showDropped.value} onChange={() => (showDropped.value = !showDropped.value)} />{' '}
+                      <span class="swatch" style={{ background: DROPPED }} /> highlight them
+                    </label>
+                  )}
+                </div>
               ))}
             </div>
           )}
