@@ -43,6 +43,8 @@ export interface SegView {
   key: string;
   /** hand merges in effect */
   merged: number;
+  /** each joint's length (mm) and its straight cut, for the short-joint highlight */
+  joints: { length: number; pts: Pt[] }[];
 }
 
 export type PieceSummary = Omit<PieceResult, 'raw' | 'pieces' | 'knobs' | 'cuts' | 'adj' | 'joints' | 'failedJoints'> & {
@@ -282,6 +284,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     seams: hand.members.filter((g) => g.length > 1).flatMap((g) => g.map((i) => cut.raw[i])),
     key: cutKey,
     merged: hand.applied,
+    joints: seg.adj.joints.map((j) => ({ length: j.length, pts: j.pts })),
   };
   design.algorithmThumbs = ALGORITHMS.map((alg) => ({
     alg,
