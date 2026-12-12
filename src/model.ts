@@ -59,8 +59,21 @@ export interface Project {
    * lockMargin: how much wider a knob's head must be than its neck (mm), so it can't pull out.
    * layout: which connector attempt to build on the step-2 pieces (0 = the first); "Try again" steps it.
    * pieceSize: target piece size for the whole design (mm, approx. square-root of piece area).
+   * merges: pieces merged by hand in step 2, as pairs of indices into the pieces as cut; they
+   * apply only while the cut is the one they were made on (mergeKey).
    */
-  piecing: { algorithm: Algorithm; seed: number; pieceSize: number; minNeck: number; minWall: number; lockMargin: number; splitWords: boolean; layout: number };
+  piecing: {
+    algorithm: Algorithm;
+    seed: number;
+    pieceSize: number;
+    minNeck: number;
+    minWall: number;
+    lockMargin: number;
+    splitWords: boolean;
+    layout: number;
+    merges: [number, number][];
+    mergeKey: string;
+  };
   /** false-fit tolerance (mm) for whole cut curves between pieces */
   proof: { tau: number };
   fit: { kerf: number; pieceGap: number; pocketGap: number; slideGap: number };
@@ -97,7 +110,7 @@ export function defaultProject(): Project {
       holes: { dia: 0.16 * IN, insetX: 0.3 * IN, insetY: 0.3 * IN },
       minWeb: 3,
     },
-    piecing: { algorithm: 'stroke', seed: 1, pieceSize: 0.9 * IN, minNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, layout: 0 },
+    piecing: { algorithm: 'stroke', seed: 1, pieceSize: 0.9 * IN, minNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, layout: 0, merges: [], mergeKey: '' },
     proof: { tau: 0.5 },
     fit: { kerf: 0.18, pieceGap: 0.1, pocketGap: 0.1, slideGap: 0.4 },
     colors: { seed: 1, overrides: {}, overrideKey: '' },

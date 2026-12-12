@@ -38,7 +38,7 @@ Example numbers are from the original design (W = 10").
 The design is built in four explicit steps, walked in order with **Next** / **Back** (a stepper in the header shows where I am). Each step decides something, and the later steps build on it: changing a step's settings closes the steps after it until I walk forward again. Each step computes only as far as it needs, so the early steps are quick.
 
 - **Step 1 · Names & font**: names, arrangement, font, tracking, min neck, size and margins (items 1–4 below). Each word is shown in its own colour; nothing is cut into pieces yet. A quick estimate of the welds shows at once, and the exact layout replaces it a moment later.
-- **Step 2 · Pieces**: the piecing algorithm, piece size, seed and whether pieces stay within words (item 5). Pieces are shown with straight cuts and no connectors. These are exactly the pieces step 3 starts from.
+- **Step 2 · Pieces**: the piecing algorithm, piece size, seed and whether pieces stay within words (item 5). Pieces are shown with straight cuts and no connectors, and can be merged by hand. These are exactly the pieces step 3 starts from.
 - **Step 3 · Connectors**: knobs on the step-2 pieces, the uniqueness proof and the lock rule (§3), with the knob settings (min wall, lock margin, τ), **Try again** and colouring (item 6). Joints that get no unique knob merge their pieces (the repair loop); the view shows which.
 - **Step 4 · Frame & export**: frame, cover, fit, materials, engraving, the previews and export (items 7–9).
 
@@ -56,7 +56,7 @@ The design is built in four explicit steps, walked in order with **Next** / **Ba
    - detect small detached components and turn them into dot pockets;
    - flag features too small to cut.
 5. **Piecing**:
-   - Several algorithms are offered, rendered as side-by-side thumbnails; I pick one per puzzle. No hand-editing of cut lines.
+   - Several algorithms are offered, rendered as side-by-side thumbnails; I pick one per puzzle. No hand-editing of cut lines, but in step 2 I can merge two touching pieces by clicking one and then the other (undo and clear are in the sidebar). Merges are saved against the cut they were made on, so a re-roll or a new piece size starts without them.
    - **Piece-size slider** (one size for the whole design), with a scatterplot of piece sizes.
    - A seeded RNG with a "re-roll" button.
 6. **Coloring**: I list my stock colors. Pieces are auto-colored so no two neighbors match, with usage balanced across colors. Re-roll is available, and clicking a piece cycles or overrides its color.

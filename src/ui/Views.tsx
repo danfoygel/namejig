@@ -62,7 +62,7 @@ function Overlay({ d }: { d: Design }) {
 }
 
 /** Regions (words or pieces) as coloured shapes, with hover dimensions and optional numbers. */
-function Regions(props: { d: Design; items: { shapes: Shape[]; color: string }[]; nums: boolean; onClick?: (i: number) => void; dim?: boolean }) {
+function Regions(props: { d: Design; items: { shapes: Shape[]; color: string }[]; nums: boolean; onClick?: (i: number) => void; dim?: boolean; sel?: number; near?: number[] }) {
   const { d, items, nums } = props;
   const p = project.value;
   const hover = hoverPiece.value;
@@ -82,6 +82,13 @@ function Regions(props: { d: Design; items: { shapes: Shape[]; color: string }[]
           onMouseLeave={() => (hoverPiece.value = -1)}
         />
       ))}
+      {props.sel !== undefined && props.sel >= 0 && items[props.sel] && (
+        <g pointer-events="none">
+          {(props.near ?? []).map((i) => items[i] && <P shapes={items[i].shapes} fill="none" stroke={SELECT} stroke-width="0.6" stroke-dasharray="1.4 1" />)}
+          <P shapes={items[props.sel].shapes} fill="none" stroke="#fff" stroke-width="1.6" />
+          <P shapes={items[props.sel].shapes} fill="none" stroke={SELECT} stroke-width="0.9" />
+        </g>
+      )}
       {hb && <PieceDims b={hb} fs={d.frame.cover.w / 60} />}
       {nums &&
         items.map((it, i) => {
@@ -132,14 +139,33 @@ export function WordsView() {
   );
 }
 
-/** Step 2: the pieces as cut, before any connectors. */
+/** Step 2: the pieces as cut, before any connectors. Click a piece, then a neighbour, to merge them. */
 export function SegmentsView() {
   const d = design.value!;
   const [nums, setNums] = useState(false);
+  const [sel, setSel] = useState(-1);
   const seg = d.seg;
+  // a selection is an index into the pieces on screen: drop it when they change
+  useEffect(() => setSel(-1), [seg]);
   if (!seg) return <Building />;
   const hover = hoverPiece.value;
   const hb = hover >= 0 && seg.pieces[hover] ? bboxOf([seg.pieces[hover].shape]) : null;
+  const click = (i: number) => {
+    if (sel < 0 || sel === i || !seg.neighbors[sel].includes(i)) return setSel(sel === i ? -1 : i);
+    const pair: [number, number] = [seg.members[sel][0], seg.members[i][0]];
+    setSel(-1);
+    update((q) => {
+      if (q.piecing.mergeKey !== seg.key) {
+        q.piecing.merges = [];
+        q.piecing.mergeKey = seg.key;
+      }
+      q.piecing.merges.push(pair);
+    });
+  };
+  const hint =
+    sel >= 0
+      ? `Piece ${sel + 1} selected: click a dashed neighbour to merge them, or it again to let go`
+      : 'click a piece, then a neighbour, to merge them · straight cuts for now: connectors come in step 3';
   return (
     <div class="viewwrap">
       <div class="viewbar">
@@ -147,19 +173,28 @@ export function SegmentsView() {
           <input type="checkbox" checked={nums} onChange={() => setNums(!nums)} /> piece numbers
         </label>
         <span class="muted">
-          {seg.pieces.length} pieces · {seg.jointCount} joints · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
-          {hb ? (
+          {seg.pieces.length} pieces · {seg.jointCount} joints{seg.merged ? ` · ${seg.merged} merged by hand` : ''} · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
+          {hb && sel < 0 ? (
             <b class="hoverdims">
               Piece {hover + 1}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
             </b>
           ) : (
-            'straight cuts for now: connectors come in step 3'
+            hint
           )}
         </span>
       </div>
       <svg class="canvas" viewBox={coverBox(d)} preserveAspectRatio="xMidYMid meet">
         <Backdrop d={d} />
-        <Regions d={d} items={seg.pieces.map((pc) => ({ shapes: [pc.shape], color: pc.color }))} nums={nums} />
+        <Regions
+          d={d}
+          items={seg.pieces.map((pc) => ({ shapes: [pc.shape], color: pc.color }))}
+          nums={nums}
+          onClick={click}
+          sel={sel}
+          near={sel >= 0 ? seg.neighbors[sel] : []}
+        />
+        {/* where pieces were merged by hand: the cuts that are gone */}
+        <P shapes={seg.seams} fill="none" stroke="#fff" stroke-width="0.35" stroke-opacity="0.9" stroke-dasharray="0.8 0.8" pointer-events="none" />
         <Overlay d={d} />
       </svg>
     </div>
@@ -272,6 +307,7 @@ export function DesignView() {
 }
 
 const FAILED = '#d0108a';
+const SELECT = '#1f5fd6';
 const LOCK = '#f07800';
 const PREMERGE = '#1f5fd6';
 // design view: the L2 frame is solid; the empty spaces in it are hatched

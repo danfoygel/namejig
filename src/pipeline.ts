@@ -4,7 +4,7 @@ import type { Pt, Shape } from './geom/types';
 import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/text';
 import { arrange, NOMINAL_EM, sizeAndPlace, type Silhouette } from './geom/layout';
 import { buildFrame, buildL2, type FrameGeom, type Part } from './geom/frame';
-import { makePieces, rawPartition, segment, type PieceResult, type Progress } from './geom/piecing';
+import { makePieces, mergeSegments, rawPartition, segment, type PieceResult, type Progress } from './geom/piecing';
 import { colorPieces, minColors, type MinColors } from './geom/color';
 import { nest, applyPlacement, type NestResult } from './geom/nest';
 import { offset, shapeArea, shapesBBox, translateShapes } from './geom/clip';
@@ -28,10 +28,20 @@ export interface WordView {
   color: string; // stock id
 }
 
-/** Step 2: the pieces before connectors. */
+/** Step 2: the pieces before connectors, with any merged by hand. */
 export interface SegView {
   pieces: PieceView[];
   jointCount: number;
+  /** pieces that share a joint, per piece */
+  neighbors: number[][];
+  /** the pieces as cut (indices into the cut, which `piecing.merges` refers to) in each piece */
+  members: number[][];
+  /** outlines of the cut pieces inside pieces merged by hand */
+  seams: Shape[];
+  /** names the cut: hand merges made on another cut do not apply */
+  key: string;
+  /** hand merges in effect */
+  merged: number;
 }
 
 export type PieceSummary = Omit<PieceResult, 'raw' | 'pieces' | 'knobs' | 'cuts' | 'adj' | 'joints' | 'failedJoints'> & {
@@ -230,10 +240,24 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   const { algorithm, seed, pieceSize, splitWords, minNeck } = p.piecing;
   const segKey = JSON.stringify([silKey, algorithm, seed, pieceSize, splitWords, minNeck]);
   progress('Cutting into pieces', 0);
-  const seg = cached(`seg|${segKey}`, () => segment(sil, p));
+  const cut = cached(`seg|${segKey}`, () => segment(sil, p));
+  const cutKey = hash(segKey);
+  const pairs = p.piecing.mergeKey === cutKey ? p.piecing.merges : [];
+  const hand = cached(`segm|${segKey}|${JSON.stringify(pairs)}`, () => mergeSegments(cut, sil, pairs));
+  const seg = hand.seg;
   const segEdges = seg.adj.joints.map((j) => [j.a, j.b] as [number, number]);
   const segCol = colorPieces(seg.raw.length, segEdges, palette, p.colors.seed, {});
-  design.seg = { pieces: seg.raw.map((s, i) => ({ shape: s, color: segCol.colors[i], name: seg.name[i] })), jointCount: segEdges.length };
+  const neighbors: number[][] = seg.raw.map(() => []);
+  for (const [a, b] of segEdges) if (!neighbors[a].includes(b)) (neighbors[a].push(b), neighbors[b].push(a));
+  design.seg = {
+    pieces: seg.raw.map((s, i) => ({ shape: s, color: segCol.colors[i], name: seg.name[i] })),
+    jointCount: segEdges.length,
+    neighbors,
+    members: hand.members,
+    seams: hand.members.filter((g) => g.length > 1).flatMap((g) => g.map((i) => cut.raw[i])),
+    key: cutKey,
+    merged: hand.applied,
+  };
   design.algorithmThumbs = ALGORITHMS.map((alg) => ({
     alg,
     pieces: cached(`thumb|${alg}|${silKey}|${seed}|${pieceSize}|${splitWords}`, () => rawPartition(sil, p, seed, alg).raw),
@@ -241,7 +265,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   if (stage === 2) return done();
 
   // ---------- step 3: connectors ----------
-  const pieceKey = JSON.stringify([segKey, p.piecing, p.proof]);
+  const pieceKey = JSON.stringify([segKey, pairs, p.piecing, p.proof]);
   const pr = cached(`pieces|${pieceKey}`, () => makePieces(sil, p, progress, seg));
   errors.push(...pr.errors);
   warnings.push(...pr.warnings);

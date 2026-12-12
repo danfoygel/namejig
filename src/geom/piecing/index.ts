@@ -235,6 +235,53 @@ export function segment(sil: Silhouette, p: Project): Segmentation {
 }
 
 /**
+ * Step 2's hand merges: `pairs` are indices into `seg` (the pieces as cut), applied in order. A
+ * pair that is not two touching pieces, or whose union would not be one piece without holes, is
+ * skipped. `members` lists the cut pieces in each merged piece.
+ */
+export function mergeSegments(seg: Segmentation, sil: Silhouette, pairs: [number, number][]): { seg: Segmentation; members: number[][]; applied: number } {
+  const n = seg.raw.length;
+  const root = seg.raw.map((_, i) => i);
+  const find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i])));
+  const shape = new Map<number, Shape>(seg.raw.map((s, i) => [i, s]));
+  const touch = new Set(seg.adj.joints.map((j) => `${Math.min(j.a, j.b)}:${Math.max(j.a, j.b)}`));
+  const touches = (ga: number, gb: number) => {
+    const ma = seg.raw.map((_, i) => i).filter((i) => find(i) === ga);
+    const mb = seg.raw.map((_, i) => i).filter((i) => find(i) === gb);
+    return ma.some((a) => mb.some((b) => touch.has(`${Math.min(a, b)}:${Math.max(a, b)}`)));
+  };
+  let applied = 0;
+  for (const [a, b] of pairs) {
+    if (!(a >= 0 && b >= 0 && a < n && b < n)) continue;
+    const ra = find(a),
+      rb = find(b);
+    if (ra === rb || !touches(ra, rb)) continue;
+    const u = cleanShapes(union([shape.get(ra)!], [shape.get(rb)!]));
+    if (u.length !== 1 || u[0].holes.length) continue;
+    const keep = Math.min(ra, rb),
+      drop = Math.max(ra, rb);
+    root[drop] = keep;
+    shape.set(keep, u[0]);
+    shape.delete(drop);
+    applied++;
+  }
+  if (!applied) return { seg, members: seg.raw.map((_, i) => [i]), applied };
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) {
+    const r = find(i);
+    if (!groups.has(r)) groups.set(r, []);
+    groups.get(r)!.push(i);
+  }
+  const members = [...groups.values()];
+  const raw = members.map((g) => shape.get(find(g[0]))!);
+  return {
+    seg: { raw, name: members.map((g) => seg.name[g[0]]), unit: members.map((g) => seg.unit[g[0]]), adj: extractJoints(raw, sil.shapes, sil.voids) },
+    members,
+    applied,
+  };
+}
+
+/**
  * Step 3: connectors on the step-2 pieces. Joints that get no unique locking knob are dissolved by
  * merging pieces across them (a few rounds), so the result may have fewer pieces than `seg`.
  */

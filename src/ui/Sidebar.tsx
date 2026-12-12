@@ -261,10 +261,36 @@ function PiecesStep() {
         </div>
         <div class="muted small">Re-roll for another cut with the same settings. These are the pieces step 3 puts connectors on.</div>
       </Section>
+      <Section title="Merge by hand" open>
+        <MergeControls />
+      </Section>
       <Section title="Colours" open>
         <ColourButtons />
         <div class="muted small">A preview: colours are settled on the final pieces in step 3.</div>
       </Section>
+    </>
+  );
+}
+
+function MergeControls() {
+  const p = project.value;
+  const seg = design.value?.seg;
+  // merges made on another cut (before a re-roll or size change) no longer apply
+  const live = !!seg && p.piecing.mergeKey === seg.key ? p.piecing.merges.length : 0;
+  return (
+    <>
+      <div class="muted small">
+        Click a piece in the view, then a piece it touches, to make them one. {seg?.merged ? `${seg.merged} merge${seg.merged === 1 ? '' : 's'} in effect.` : 'No merges yet.'} A
+        new cut (re-roll, piece size, algorithm) starts again without them.
+      </div>
+      <div class="row">
+        <button disabled={!live} onClick={() => update((q) => void q.piecing.merges.pop())}>
+          ↶ Undo last merge
+        </button>
+        <button disabled={!live} onClick={() => update((q) => void (q.piecing.merges = []))}>
+          Clear merges
+        </button>
+      </div>
     </>
   );
 }

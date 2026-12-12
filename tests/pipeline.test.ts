@@ -67,6 +67,32 @@ describe('pipeline', () => {
     expect(three.nests).toEqual([]);
   });
 
+  it('merges pieces by hand in step 2, only on the cut the merges were made on', async () => {
+    const p = defaultProject();
+    const cut = await computeDesign(p, () => {}, { stage: 2 });
+    const seg = cut.seg!;
+    const a = 0;
+    const b = seg.neighbors[0][0];
+    p.piecing.merges = [
+      [a, b],
+      [a, a], // the same piece: ignored
+    ];
+    p.piecing.mergeKey = seg.key;
+    const merged = await computeDesign(p, () => {}, { stage: 2 });
+    expect(merged.seg!.merged).toBe(1);
+    expect(merged.seg!.pieces.length).toBe(seg.pieces.length - 1);
+    expect(merged.seg!.members.find((g) => g.length > 1)!.sort()).toEqual([a, b].sort());
+    expect(merged.seg!.seams.length).toBe(2);
+    // step 3 starts from the merged pieces
+    const three = await computeDesign(p, () => {}, { stage: 3 });
+    expect(three.pieceResult!.premerge.length).toBe(seg.pieces.length - 1);
+    // another cut: the merges no longer apply
+    p.piecing.seed = 2;
+    const other = await computeDesign(p, () => {}, { stage: 2 });
+    expect(other.seg!.merged).toBe(0);
+    expect(other.seg!.key).not.toBe(seg.key);
+  });
+
   for (const alg of ALGORITHMS)
     it(`certifies "Olivia" + "Max" with the ${alg} algorithm`, async () => {
       const p = defaultProject();

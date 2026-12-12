@@ -27,9 +27,9 @@ export function pieceBasis(p: Project): string {
  * walk past step k (they go forward again to see what it does to the later steps).
  */
 export function stepBasis(p: Project, k: 1 | 2 | 3): string {
-  const { algorithm, seed, pieceSize, splitWords, minNeck, minWall, lockMargin, layout } = p.piecing;
+  const { algorithm, seed, pieceSize, splitWords, minNeck, minWall, lockMargin, layout, merges } = p.piecing;
   const s1 = [p.names, p.font, p.tracking, p.arrangement, p.lineOverlap, p.slideNames, p.sizing, p.margins, minNeck, p.frame.holes];
-  const s2 = [algorithm, seed, pieceSize, splitWords];
+  const s2 = [algorithm, seed, pieceSize, splitWords, merges];
   const s3 = [minWall, lockMargin, p.proof, layout];
   return JSON.stringify(k === 1 ? s1 : k === 2 ? [s1, s2] : [s1, s2, s3]);
 }
