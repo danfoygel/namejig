@@ -7,7 +7,7 @@ import type { Silhouette } from '../layout';
 import { makeSeeds, voronoiCells } from './seeds';
 import { extractJoints, type Adjacency, type Joint } from './joints';
 import { buildCut, CutContext, drawCut, knobReject, minKnobJoint, type Knob, type KnobLimits } from './knobs';
-import { fixSlivers, sliverLimits } from './slivers';
+import { around, fixSlivers, joinPair, sliverLimits, straightenJoints, wrapsNew } from './slivers';
 import { invariantBound, makeSig, proveChiral, provePair, type Sig } from '../proof';
 
 import { lockRule, type LockReport } from './lock';
@@ -123,8 +123,9 @@ const mayJoin = (ps: Parts, a: number, b: number) => !ps.split || ps.unit[a] ===
 function tryMerge(ps: Parts, a: number, b: number): boolean {
   const { raw, name, unit } = ps;
   if (!mayJoin(ps, a, b)) return false;
-  const u = cleanShapes(union([raw[a]], [raw[b]]));
-  if (u.length !== 1 || u[0].holes.length) return false;
+  const u = joinPair(raw[a], raw[b], () => around(raw, a, b));
+  // a merge that wraps a sharp notch would undo the cut that starts there
+  if (u.length !== 1 || u[0].holes.length || wrapsNew(u[0], raw[a], raw[b])) return false;
   const keep = shapeArea(raw[a]) >= shapeArea(raw[b]) ? a : b;
   const drop = keep === a ? b : a;
   raw[keep] = u[0];
@@ -145,8 +146,8 @@ function mergeBatch(ps: Parts, adj: Adjacency, bad: Joint[]): number {
   let n = 0;
   const merge = (a: number, b: number): boolean => {
     if (touched.has(a) || touched.has(b) || !mayJoin(ps, a, b)) return false;
-    const u = cleanShapes(union([raw[a]], [raw[b]]));
-    if (u.length !== 1 || u[0].holes.length) return false;
+    const u = joinPair(raw[a], raw[b], () => around(raw, a, b, alive));
+    if (u.length !== 1 || u[0].holes.length || wrapsNew(u[0], raw[a], raw[b])) return false;
     const keep = shapeArea(raw[a]) >= shapeArea(raw[b]) ? a : b;
     raw[keep] = u[0];
     alive[keep === a ? b : a] = false;
@@ -236,16 +237,21 @@ export function segment(sil: Silhouette, p: Project): Segmentation {
   const { raw, name, unit } = rawPartition(sil, p, p.piecing.seed);
   const split = p.piecing.splitWords;
   const ps = { raw, name, unit, split };
-  const lim = sliverLimits(p.piecing.minNeck);
+  const lim = sliverLimits(p.piecing.minNeck, p.piecing.pieceSize);
   const stuck = new Set<string>();
-  // Thin slivers go to the neighbour across their cut; merging the tiny pieces left over can make
-  // new ones, so the two take turns until the slivers stay put.
+  // Thin slivers go to the neighbour across their cut and pieces wrapped round a sharp notch are cut
+  // at its tip; then the bent cuts this leaves are straightened. Merging the tiny pieces left over can
+  // make new ones of each, so the passes take turns until nothing moves.
+  const join = (a: number, b: number) => mayJoin(ps, a, b);
+  const straighten = () => straightenJoints(raw, extractJoints(raw, sil.shapes, sil.voids, sil.walls).joints, lim, join);
   let adj: Adjacency | null = null;
   for (let round = 0; round < 3; round++) {
-    const moved = fixSlivers(ps, lim, (a, b) => mayJoin(ps, a, b));
+    const moved = fixSlivers(ps, lim, join) + straighten();
     if (adj && !moved) break;
     adj = repair(ps, sil, p, stuck);
   }
+  // the tiny-piece merge bends the cuts round the pieces it joins
+  if (straighten()) adj = extractJoints(raw, sil.shapes, sil.voids, sil.walls);
   return { raw, name, unit, adj: adj! };
 }
 
