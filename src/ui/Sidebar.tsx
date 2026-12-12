@@ -446,7 +446,7 @@ function ShortJoints({ step }: { step: 2 | 3 }) {
       <div class="muted small" title="The widest regular tab at the smallest size the min neck and lock margin allow, plus min wall of acrylic either side. Shorter joints get a plain edge with no knob.">
         Shortest joint that can take a knob: <b>{min.toFixed(1)} mm</b>
       </div>
-      <label class="field check" title={`Highlight in the view every joint between two pieces shorter than ${min.toFixed(1)} mm`}>
+      <label class="field check" title={`Highlight in the view every joint between two pieces shorter than ${min.toFixed(1)} mm (hover one for its length)`}>
         <input type="checkbox" checked={showShortJoints.value} onChange={() => (showShortJoints.value = !showShortJoints.value)} />
         <i class="swatch" style={{ background: SHORT_JOINT }} /> Highlight shorter joints{short !== null ? ` (${short})` : ''}
       </label>
