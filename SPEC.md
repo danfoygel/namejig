@@ -37,7 +37,7 @@ Example numbers are from the original design (W = 10").
 
 The design is built in five explicit steps, walked in order with **Next** / **Back** (a stepper in the header shows where I am). Each step decides something, and the later steps build on it: changing a step's settings closes the steps after it until I walk forward again. Each step computes only as far as it needs, so the early steps are quick.
 
-- **Step 1 · Names & font**: names, arrangement, font, tracking, min neck, size and margins (items 1–4 below). Each word is shown in its own colour; nothing is cut into pieces yet. A quick estimate of the welds shows at once, and the exact layout replaces it a moment later.
+- **Step 1 · Names & font**: names, single colour mode, arrangement, font, tracking, min neck, size and margins (items 1–4 below). Each word is shown in its own colour (each name, in single colour mode); nothing is cut into pieces yet. A quick estimate of the welds shows at once, and the exact layout replaces it a moment later.
 - **Step 2 · Pieces**: the piecing algorithm, piece size, seed and whether pieces stay within words (item 5). Pieces are shown with straight cuts and no connectors, and can be merged by hand. These are exactly the pieces step 3 starts from.
 - **Step 3 · Connectors**: knobs on the step-2 pieces, the uniqueness proof and the lock rule (§3), with the knob settings (min wall, lock margin, τ) and **Try again**. Joints that get no unique knob merge their pieces (the repair loop); the view shows which. Pieces are uncoloured in steps 2 and 3.
 - **Step 4 · Colours**: which tinted sheets are on offer (colour, name, on/off, pieces per colour), the automatic colouring and re-colour, and clicking a piece to change its colour (item 6), with the fewest colours the layout needs and a highlight of touching pieces that share one. A suncatcher preview shows the result in light.
@@ -61,6 +61,7 @@ The design is built in five explicit steps, walked in order with **Next** / **Ba
    - **Piece-size slider** (one size for the whole design), with a scatterplot of piece sizes.
    - A seeded RNG with a "re-roll" button.
 6. **Coloring**: I list my stock colors. Pieces are auto-colored so no two neighbors match, with usage balanced across colors. Re-roll is available, and clicking a piece cycles or overrides its color.
+   - **Single colour mode** (a step-1 switch, off by default): every piece of a name is cut from the same colour, picked from the colours ticked for that name. Names get different colours wherever there are enough colours (touching names first); clicking a piece cycles its whole name through the colours no other name wears. Two names that end up sharing a colour are warned about, since their connectors were not proved against each other (§3). In this mode no merge (sliver, tiny-piece, repair or by hand) joins pieces from different names, and cuts between names and between words carry knobs like any other cut.
 7. **Engraving**: text blocks (date, message) are engraved **mirrored on the back of L3**. Position and font are settings.
 8. **Preview**:
    - a realistic "light through glass" render;
@@ -130,6 +131,8 @@ Counters are open voids, so the pocket wall does not hold the inner edge of a pi
 - One tolerance, **τ** (default 0.5 mm, a setting), above kerf + clearance (≈ 0.3 mm). It sets how many knobs a puzzle can hold: at 0.4″ pieces about 22 at 0.75 mm against about 47 at 0.5 mm, and every joint that gets none is merged away or left as a plain contact. Knobs go first to the joints the lock rule needs (long joints, and those of pieces bordering a counter).
 
 Tabs themselves are the plain classic shape, so they are not unique on their own: uniqueness comes from the whole cut. The classic generator's own jitter (±4 %) is too slight for that at τ = 0.75 mm, so cuts get three extra sources of variety that still look like a real puzzle: the overall bow, tab sizes from the minimum up to 2.2× it, and a tab anywhere from 30 % to 70 % along the edge. Tab size matters most: a 23 mm joint holds about 85 provably distinct cuts this way, against about 26 with sizes up to 1.4× and the classic 40–60 % placement. A cut and its mirror image count as the same, so only the size of the tab's offset helps, not its direction. (An earlier design proved the knob seats unique on their own, which needed hook-like asymmetric heads that are fragile to cut.)
+
+**Single colour mode.** A piece's colour tells which name it belongs to, so a cut need only differ from the cuts that share a name with it: a cut inside name A is proved against every other cut with a piece of A on either side, and a cut between names A and B against every cut that touches A or B. Cuts with no name in common are not compared. This leaves far more cuts for each joint, so more joints keep a knob.
 
 **What is proved, for every puzzle before export:**
 1. **Cross pairs**: for all knobbed joints i ≠ j and all M (proper and improper), H(C_i, M C_j) > τ.

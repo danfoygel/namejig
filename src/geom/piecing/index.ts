@@ -110,16 +110,19 @@ export function rawPartition(sil: Silhouette, p: Project, seed: number, alg = p.
 
 /**
  * Pieces being merged, with the name and region (`unit`) of each. With `split` on, pieces from
- * different regions (words) are never merged, so every piece stays inside one word.
+ * different regions (words) are never merged, so every piece stays inside one word. With `single`
+ * on (single colour mode), pieces from different names are never merged, so every piece takes its
+ * name's colour.
  */
 interface Parts {
   raw: Shape[];
   name: number[];
   unit: number[];
   split: boolean;
+  single: boolean;
 }
 
-const mayJoin = (ps: Parts, a: number, b: number) => !ps.split || ps.unit[a] === ps.unit[b];
+const mayJoin = (ps: Parts, a: number, b: number) => (!ps.split || ps.unit[a] === ps.unit[b]) && (!ps.single || ps.name[a] === ps.name[b]);
 
 function tryMerge(ps: Parts, a: number, b: number): boolean {
   const { raw, name, unit } = ps;
@@ -237,7 +240,8 @@ export interface Segmentation {
 export function segment(sil: Silhouette, p: Project): Segmentation {
   const { raw, name, unit } = rawPartition(sil, p, p.piecing.seed);
   const split = p.piecing.splitWords;
-  const ps = { raw, name, unit, split };
+  const single = p.singleColor;
+  const ps = { raw, name, unit, split, single };
   const lim = sliverLimits(p.piecing.minNeck, p.piecing.pieceSize);
   const stuck = new Set<string>();
   // Thin slivers go to the neighbour across their cut and pieces wrapped round a sharp notch are cut
@@ -263,9 +267,10 @@ export function segment(sil: Silhouette, p: Project): Segmentation {
 /**
  * Step 2's hand merges: `pairs` are indices into `seg` (the pieces as cut), applied in order. A
  * pair that is not two touching pieces, or whose union would not be one piece without holes, is
- * skipped. `members` lists the cut pieces in each merged piece.
+ * skipped, as is one across names in single colour mode (`single`). `members` lists the cut pieces in
+ * each merged piece.
  */
-export function mergeSegments(seg: Segmentation, sil: Silhouette, pairs: [number, number][]): { seg: Segmentation; members: number[][]; applied: number } {
+export function mergeSegments(seg: Segmentation, sil: Silhouette, pairs: [number, number][], single = false): { seg: Segmentation; members: number[][]; applied: number } {
   const n = seg.raw.length;
   const root = seg.raw.map((_, i) => i);
   const find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i])));
@@ -278,7 +283,7 @@ export function mergeSegments(seg: Segmentation, sil: Silhouette, pairs: [number
   };
   let applied = 0;
   for (const [a, b] of pairs) {
-    if (!(a >= 0 && b >= 0 && a < n && b < n)) continue;
+    if (!(a >= 0 && b >= 0 && a < n && b < n) || (single && seg.name[a] !== seg.name[b])) continue;
     const ra = find(a),
       rb = find(b);
     if (ra === rb || !touches(ra, rb)) continue;
@@ -338,25 +343,30 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
     name = seg.name.slice(),
     unit = seg.unit.slice();
   const split = p.piecing.splitWords;
-  // a cut between two words carries no knob, so the words stay apart even at a seam
-  const seam = (j: Joint) => split && unit[j.a] !== unit[j.b];
+  const single = p.singleColor;
+  // a cut between two words carries no knob, so the words stay apart even at a seam; in single colour
+  // mode the names' colours already tell them apart, so cuts between names and words take knobs too
+  const seam = (j: Joint) => !single && split && unit[j.a] !== unit[j.b];
+  // single colour mode: a cut need only differ from the cuts that share a name with it (a piece of
+  // one name can't pass for a piece of another, whose colour differs)
+  const scope = single ? (j: Joint) => [name[j.a], name[j.b]] : undefined;
   const premerge = seg.raw.slice();
   const stuck = new Set<string>();
   let adj = seg.adj;
   lap('partition');
   const base = new Rng((p.piecing.seed + v * 7) * 104729 + 3);
   let merges = 0;
-  let r = placeAllProved(adj, raw, lim, p.proof.tau, base, 0, (st, f) => progress(st + label, f), seam);
+  let r = placeAllProved(adj, raw, lim, p.proof.tau, base, 0, (st, f) => progress(st + label, f), seam, scope);
   lap('knobs');
   let bad = unresolved(r, adj, raw, softJoint);
   while (bad.length && merges < MAX_MERGES) {
     // a merge round that leaves as many failed joints only makes pieces larger: undo it and stop
     const prev = { raw: [...raw], name: [...name], unit: [...unit], adj, r, bad };
-    if (!mergeBatch({ raw, name, unit, split }, adj, bad)) break;
+    if (!mergeBatch({ raw, name, unit, split, single }, adj, bad)) break;
     merges++;
-    adj = repair({ raw, name, unit, split }, sil, p, stuck);
+    adj = repair({ raw, name, unit, split, single }, sil, p, stuck);
     lap('repair');
-    r = placeAllProved(adj, raw, lim, p.proof.tau, base, merges, (st, f) => progress(st + label, f), seam);
+    r = placeAllProved(adj, raw, lim, p.proof.tau, base, merges, (st, f) => progress(st + label, f), seam, scope);
     lap('knobs');
     bad = unresolved(r, adj, raw, softJoint);
     if (bad.length >= prev.bad.length) {
@@ -479,6 +489,8 @@ function emptyProof(tau: number): ProofReport {
 interface Accepted {
   joint: number;
   sig: Sig;
+  /** the names on either side of the cut (single colour mode), else undefined */
+  names?: number[];
 }
 
 /**
@@ -486,6 +498,8 @@ interface Accepted {
  * from every other knobbed cut (any rotation, translation or flip) and from its own mirror image.
  * Remaining joints get a gently bowed edge with no tab (they are not fits, so they need no proof).
  * Joints for which `noKnob` holds (cuts between words) get only the bowed edge.
+ * `scope` (single colour mode) gives the names either side of a joint: a cut is then proved only
+ * against the cuts that share one of its names.
  */
 function placeAllProved(
   adj: Adjacency,
@@ -496,6 +510,7 @@ function placeAllProved(
   attempt: number,
   progress: Progress,
   noKnob: (j: Joint) => boolean = () => false,
+  scope?: (j: Joint) => number[],
 ): { knobs: (Knob | null)[]; cuts: Pt[][]; failed: Joint[]; proof: ProofReport } {
   const rep = emptyProof(tau);
   const stats = { evals: 0 };
@@ -515,7 +530,7 @@ function placeAllProved(
   let tick = performance.now();
 
   /** Proves a cut against its mirror image and all accepted cuts; null on the first unproved pair. */
-  const certify = (sig: Sig): boolean => {
+  const certify = (sig: Sig, names?: number[]): boolean => {
     let t1 = performance.now();
     const chi = proveChiral(sig, tau, stats).ok;
     prof.chiral += performance.now() - t1;
@@ -525,7 +540,8 @@ function placeAllProved(
     }
     t1 = performance.now();
     const c = { pairs: 0, inv: 0, bnb: 0 };
-    const others = [...accepted].sort((x, y) => invariantBound(sig, x.sig) - invariantBound(sig, y.sig));
+    const rivals = names ? accepted.filter((o) => o.names!.some((n) => names.includes(n))) : accepted;
+    const others = [...rivals].sort((x, y) => invariantBound(sig, x.sig) - invariantBound(sig, y.sig));
     for (const o of others) {
       const r = provePair(sig, o.sig, tau, true, stats);
       if (!r.ok) {
@@ -561,8 +577,9 @@ function placeAllProved(
       t0 = performance.now();
       const sig = makeSig(cut.curve, false);
       prof.sig += performance.now() - t0;
-      if (!certify(sig)) continue;
-      accepted.push({ joint: j.id, sig });
+      const names = scope?.(j);
+      if (!certify(sig, names)) continue;
+      accepted.push({ joint: j.id, sig, names });
       knobs[j.id] = cut.knob;
       ctx.cur[j.id] = cut.curve;
     }
