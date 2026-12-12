@@ -69,6 +69,43 @@ export function difference(a: Shape[], b: Shape[]): Shape[] {
   return exec(ClipperLib.ClipType.ctDifference, shapesToIPaths(a), shapesToIPaths(b));
 }
 
+/**
+ * The parts of open polylines `lines` that lie inside `region`. Pieces that meet end to end (where a
+ * line was split at a point inside `region`) are joined again.
+ */
+export function clipLines(lines: Pt[][], region: Shape[]): Pt[][] {
+  if (!lines.length || !region.length) return [];
+  const c = new ClipperLib.Clipper();
+  for (const l of lines) if (l.length > 1) c.AddPath(toIPath(l), ClipperLib.PolyType.ptSubject, false);
+  c.AddPaths(shapesToIPaths(region), ClipperLib.PolyType.ptClip, true);
+  const tree = new ClipperLib.PolyTree();
+  c.Execute(ClipperLib.ClipType.ctIntersection, tree, ClipperLib.PolyFillType.pftNonZero, ClipperLib.PolyFillType.pftNonZero);
+  return joinLines(ClipperLib.Clipper.OpenPathsFromPolyTree(tree).map(fromIPath));
+}
+
+/** Join polylines that share an end point (within `tol`), so each runs as one stroke. */
+export function joinLines(lines: Pt[][], tol = 1e-3): Pt[][] {
+  const same = (a: Pt, b: Pt) => Math.abs(a.x - b.x) <= tol && Math.abs(a.y - b.y) <= tol;
+  const out = lines.filter((l) => l.length > 1).map((l) => [...l]);
+  for (let i = 0; i < out.length; i++) {
+    for (let j = i + 1; j < out.length; j++) {
+      const a = out[i],
+        b = out[j];
+      let joined: Pt[] | null = null;
+      if (same(a[a.length - 1], b[0])) joined = [...a, ...b.slice(1)];
+      else if (same(b[b.length - 1], a[0])) joined = [...b, ...a.slice(1)];
+      else if (same(a[a.length - 1], b[b.length - 1])) joined = [...a, ...b.slice(0, -1).reverse()];
+      else if (same(a[0], b[0])) joined = [...[...a].reverse(), ...b.slice(1)];
+      if (joined) {
+        out[i] = joined;
+        out.splice(j, 1);
+        j = i; // start over against the longer line
+      }
+    }
+  }
+  return out;
+}
+
 /** Offset (positive grows) with round joins; `arcTol` is the chord error on them, in mm. */
 export function offset(shapes: Shape[], delta: number, arcTol = ARC_TOL / SCALE): Shape[] {
   if (Math.abs(delta) < 1e-9) return shapes;

@@ -1,8 +1,8 @@
 // Frame / cover parts. Body coords: L1 occupies [0,W]x[0,H].
 import type { Project } from '../model';
 import type { Pt, Shape } from './types';
-import { betweenLetterGaps, describeGaps, glyphsBeside, type GapInfo } from './gaps';
-import { circle, cleanShapes, difference, intersect, offset, opening, rect, ringBBox, shapeArea, shapesArea, union } from './clip';
+import { betweenLetterGaps, describeGaps, glyphsBeside, MIN_AREA, splitHoles, type GapInfo } from './gaps';
+import { circle, cleanShapes, clipLines, difference, intersect, offset, opening, rect, ringBBox, ringLength, shapeArea, shapesArea, union } from './clip';
 
 /** `gap`: a gap between letters, cut from L2 stock and glued into the pocket */
 export type Role = 'L1' | 'L2' | 'L3' | 's3b' | 's3c' | 'piece' | 'gap';
@@ -19,6 +19,21 @@ export interface Part {
   scores: Pt[][];
   /** filled engrave regions */
   engrave: Shape[];
+  /** cut in place inside that part (its id), so it is not nested on its own */
+  within?: string;
+  /**
+   * Cuts inside the part's own holes, splitting what they cut away into tidy scrap (see `scrapCuts`).
+   */
+  inner?: ScrapCuts;
+}
+
+export interface ScrapCuts {
+  /** letters' openings: closed islands, which the kerf grows like any part */
+  counters: Shape[];
+  /** the gaps between letters cut here (`GapInfo.inPocket`): closed islands too */
+  gaps: Shape[];
+  /** where one name's scrap meets another's: open lines, cut along the line */
+  seams: Pt[][];
 }
 
 export interface FrameGeom {
@@ -68,7 +83,7 @@ export function buildL2(p: Project, W: number, H: number, pocket: Shape[], glyph
   // a part cut off between letters: cut apart from the frame, with the pocket clearance to it
   const bays = between.length ? difference(between, offset(kept, g)) : [];
   const enclosed = offset(betweenLetterGaps(pocket, glyphs), -g);
-  const gaps = describeGaps([...enclosed, ...bays]);
+  const gaps = [...describeGaps(enclosed).map((x) => ({ ...x, inPocket: true })), ...describeGaps(bays)];
   return { region: kept, dropped: dropped.filter((s) => !between.includes(s)), holes, holeShapes, gaps };
 }
 
@@ -111,6 +126,58 @@ function flimsyParts(region: Shape[], w: number): { kept: Shape[]; dropped: Shap
   return { kept: [rest[keep]], dropped: union(cut, rest.filter((_, i) => i !== keep)) };
 }
 
+/**
+ * Cuts inside L2's pocket, so that what the pocket cut takes out comes away as tidy scrap rather
+ * than one blob: each name a piece of its own, shaped like its letters, with their openings cut out.
+ * - `islands`: the counters of each letter (with the pocket clearance all round, as the spaces the
+ *   letters enclose have), and those enclosed spaces themselves, which are the gap parts glued back
+ *   into the pocket (`GapInfo.inPocket`): cutting them here saves cutting them again elsewhere.
+ * - `seams`: where one name's scrap meets another's, along the same lines that split the pieces
+ *   between names (`names`: each name's exclusive region of the silhouette, in layout order). An
+ *   overlap goes to the earlier name; so does the pocket clearance where a seam meets the wall.
+ */
+export function scrapCuts(p: Project, W: number, H: number, pocket: Shape[], glyphs: Shape[][], names: Shape[][], l2: L2Geom): ScrapCuts {
+  const o = p.frame.overhang,
+    g = p.fit.pocketGap;
+  const counters = offset(splitHoles(pocket, glyphs).counters, -g).filter((s) => shapeArea(s) >= MIN_AREA);
+  const gaps = l2.gaps.filter((x) => x.inPocket).map((x) => x.shape);
+  const islands = [...counters, ...gaps];
+  const regions = names.filter((r) => r.length);
+  if (regions.length < 2) return { counters, gaps, seams: [] };
+
+  // the scrap: all that L2 cuts away around the name, less the islands
+  const scrap = difference([rect(-o, 0, W + 2 * o, H)], [...l2.region, ...l2.holeShapes, ...islands]);
+  // each name's share: its region grown across the pocket clearance, less what is someone else's
+  const cells: Shape[][] = [];
+  let taken: Shape[] = [];
+  regions.forEach((r, i) => {
+    const others = regions.filter((_, j) => j !== i).flat();
+    const cell = difference(intersect(offset(r, g + 0.01), scrap), [...others, ...taken]);
+    cells.push(cell);
+    taken = taken.length ? union(taken, cell) : cell;
+  });
+  // what no name reached (a part of the frame cut off at a thin neck) goes with the one it borders most
+  for (const rest of difference(scrap, taken)) {
+    if (shapeArea(rest) < 0.5) continue;
+    const grown = offset([rest], 0.05);
+    const touch = cells.map((c) => shapesArea(intersect(grown, c)));
+    const best = touch.indexOf(Math.max(...touch));
+    if (touch[best] > 0) cells[best] = union(cells[best], [rest]);
+  }
+  // a seam: the edge of a name's share that runs along a later name's share
+  const eps = 0.02;
+  const closed = (r: Pt[]) => [...r, r[0]];
+  const seams: Pt[][] = [];
+  for (let i = 0; i + 1 < cells.length; i++) {
+    const later = cells.slice(i + 1).flat();
+    if (!later.length || !cells[i].length) continue;
+    const edges = cells[i].flatMap((s) => [s.outer, ...s.holes].map(closed));
+    // drop the stubs where two shares just touch at a corner
+    seams.push(...clipLines(edges, offset(later, eps)).filter((l) => ringLength(l, false) > 4 * eps));
+  }
+  return { counters, gaps, seams };
+}
+
 export function buildFrame(p: Project, W: number, H: number, pocket: Shape[], engraveShapes: Shape[], l2: L2Geom = buildL2(p, W, H, pocket)): FrameGeom {
   const { overhang: o, strip: s, crossbar: c, tongue: t } = p.frame;
   const g = p.fit.slideGap;
@@ -136,7 +203,9 @@ export function buildFrame(p: Project, W: number, H: number, pocket: Shape[], en
     engrave: [],
   });
   // the gaps between letters: cut from L2 stock, each its own part, glued into the pocket
-  l2.gaps.forEach((g, i) => parts.push({ id: `G${i + 1}`, label: `Gap ${i + 1}`, role: 'gap', region: [g.shape], scores: [], engrave: [] }));
+  l2.gaps.forEach((g, i) =>
+    parts.push({ id: `G${i + 1}`, label: `Gap ${i + 1}`, role: 'gap', region: [g.shape], scores: [], engrave: [], ...(g.inPocket ? { within: 'L2' } : {}) }),
+  );
 
   // L3 cover with U-slot tongues.
   const cx0 = -o - s,
