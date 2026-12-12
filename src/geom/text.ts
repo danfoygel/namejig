@@ -21,6 +21,14 @@ export function fontUrl(id: string, weight: number, subset: 'latin' | 'latin-ext
   return `https://cdn.jsdelivr.net/fontsource/fonts/${id}@latest/${subset}-${weight}-normal.ttf`;
 }
 
+/**
+ * Where to get a font, in order. jsDelivr's Fontsource API comes first; unpkg serves the same
+ * Fontsource files (as WOFF, which opentype.js reads too) and is used when jsDelivr can't be reached.
+ */
+export function fontUrls(id: string, weight: number, subset: 'latin' | 'latin-ext'): string[] {
+  return [fontUrl(id, weight, subset), `https://unpkg.com/@fontsource/${id}/files/${id}-${subset}-${weight}-normal.woff`];
+}
+
 const cache = new Map<string, Promise<opentype.Font>>();
 
 export function loadFontFile(url: string): Promise<opentype.Font> {
@@ -36,18 +44,32 @@ export function loadFontFile(url: string): Promise<opentype.Font> {
   return p;
 }
 
+/** Load the first of `urls` that works; if none does, report the first failure. */
+export async function loadFontFirst(urls: string[]): Promise<opentype.Font> {
+  let first: unknown;
+  for (const url of urls) {
+    try {
+      return await loadFontFile(url);
+    } catch (e) {
+      first ??= e;
+    }
+  }
+  const msg = first instanceof Error ? first.message : String(first);
+  throw new Error(`Couldn't download the font (${msg}). Check your connection, then try again.`);
+}
+
 /** Inject a font parsed elsewhere (tests). */
 export function fontFromBuffer(buf: ArrayBuffer): opentype.Font {
   return opentype.parse(buf);
 }
 
 export async function loadFont(ref: FontRef, text: string, hasExt: boolean): Promise<LoadedFont> {
-  const primary = await loadFontFile(fontUrl(ref.id, ref.weight, 'latin'));
+  const primary = await loadFontFirst(fontUrls(ref.id, ref.weight, 'latin'));
   const lf: LoadedFont = { ref, primary };
   const missing = [...text].some((ch) => ch.trim() && primary.charToGlyphIndex(ch) === 0);
   if (missing && hasExt) {
     try {
-      lf.ext = await loadFontFile(fontUrl(ref.id, ref.weight, 'latin-ext'));
+      lf.ext = await loadFontFirst(fontUrls(ref.id, ref.weight, 'latin-ext'));
     } catch {
       /* ignore: missing glyphs will be reported */
     }
