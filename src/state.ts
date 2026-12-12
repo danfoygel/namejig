@@ -29,6 +29,17 @@ export const hoverGap = signal(-1);
 export const showDropped = signal(false);
 /** highlight joints too short to take a knob, in the step-3/4 design view (session only) */
 export const showShortJoints = signal(false);
+/** highlight step-2 pieces whose width or height is under smallPieceMin (mm), in the view and the scatterplot (session only) */
+export const showSmallPieces = signal(false);
+export const smallPieceMin = signal(12.7);
+/** Indices of the pieces (by bounding box) narrower or shorter than the small-piece threshold, when that highlight is on. */
+export function smallPieces(dims: { w: number; h: number }[]): Set<number> {
+  const s = new Set<number>();
+  if (!showSmallPieces.value) return s;
+  const min = smallPieceMin.value;
+  dims.forEach((b, i) => (b.w < min || b.h < min) && s.add(i));
+  return s;
+}
 export const status = signal<{ busy: boolean; stage: string; frac: number; error: string; ms: number }>({
   busy: false,
   stage: '',

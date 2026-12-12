@@ -1,7 +1,8 @@
-import { design, hoverPiece, project } from '../state';
+import { useEffect, useState } from 'preact/hooks';
+import { design, hoverPiece, project, showSmallPieces, smallPieceMin, smallPieces } from '../state';
 import { bboxOf } from './svg';
 import { fmtLen } from './controls';
-import { stockColor } from './Views';
+import { SMALL_PIECE, stockColor } from './Views';
 
 const IN = 25.4;
 // plot geometry (SVG user units ≈ px): a square plot so equal widths and heights read the same
@@ -45,6 +46,10 @@ export function PieceScatter() {
   const tickLabel = (mm: number) => (inches ? `${+(mm / IN).toFixed(2)}` : `${Math.round(mm)}`);
   const unit = inches ? 'in' : 'mm';
   const hb = hover >= 0 ? dims[hover] : null;
+  const small = smallPieces(dims);
+  // the pieces under the small-piece threshold lie in an L along the two axes
+  const lim = Math.min(smallPieceMin.value, max);
+  const smallZone = `M${sx(0)} ${sy(0)}H${sx(max)}V${sy(lim)}H${sx(lim)}V${sy(max)}H${sx(0)}Z`;
   return (
     <div class="scatter">
       <svg viewBox={`0 0 ${VW} ${VH}`} width="100%" role="img" aria-label={`Width and height of ${n} pieces; average ${fmtLen(avgW)} × ${fmtLen(avgH)}`}>
@@ -64,6 +69,11 @@ export function PieceScatter() {
         <line class="diag" x1={sx(0)} y1={sy(0)} x2={sx(max)} y2={sy(max)}>
           <title>Square pieces lie on this line</title>
         </line>
+        {showSmallPieces.value && (
+          <path class="smallzone" d={smallZone} fill={SMALL_PIECE} stroke={SMALL_PIECE}>
+            <title>Pieces in here are under {fmtLen(smallPieceMin.value)} wide or high</title>
+          </path>
+        )}
         <rect class="frame" x={PL} y={PT} width={SZ} height={SZ} />
         <text class="axis" x={PL + SZ / 2} y={VH - 4} text-anchor="middle">
           width ({unit})
@@ -79,7 +89,7 @@ export function PieceScatter() {
         {/* pieces */}
         {dims.map((b, i) => (
           <circle
-            class={`dot ${hover === i ? 'hot' : ''}`}
+            class={`dot ${hover === i ? 'hot' : ''} ${small.has(i) ? 'small' : ''}`}
             cx={sx(b.w)}
             cy={sy(b.h)}
             r={hover === i ? 6 : 4}
@@ -110,6 +120,47 @@ export function PieceScatter() {
           </>
         )}
       </div>
+      <SmallPiecesToggle count={showSmallPieces.value ? small.size : null} />
+    </div>
+  );
+}
+
+/** Checkbox and threshold: highlight the pieces narrower or shorter than it, here and in the view. */
+function SmallPiecesToggle({ count }: { count: number | null }) {
+  const inches = project.value.ui.units === 'in';
+  const f = inches ? IN : 1;
+  const min = smallPieceMin.value;
+  const fmt = (mm: number) => `${+(mm / f).toFixed(inches ? 2 : 1)}`;
+  const [text, setText] = useState(fmt(min));
+  useEffect(() => setText(fmt(min)), [min, inches]);
+  const commit = (t: string) => {
+    const v = parseFloat(t);
+    if (!(v > 0)) return setText(fmt(min));
+    smallPieceMin.value = v * f;
+    // setting a threshold means the user wants to see it
+    showSmallPieces.value = true;
+  };
+  return (
+    <div class="smallpieces" title="Highlight, here and in the view, every piece whose bounding box is narrower or shorter than this">
+      <label>
+        <input type="checkbox" checked={showSmallPieces.value} onChange={() => (showSmallPieces.value = !showSmallPieces.value)} />
+        <i class="swatch" style={{ background: SMALL_PIECE }} /> Highlight pieces where either dimension is
+      </label>{' '}
+      <span class="nowrap">
+        less than{' '}
+        <input
+          type="number"
+          value={text}
+          step={inches ? 0.05 : 0.5}
+          min={0}
+          aria-label={`Small-piece threshold (${inches ? 'in' : 'mm'})`}
+          onInput={(e) => setText((e.target as HTMLInputElement).value)}
+          onChange={(e) => commit((e.target as HTMLInputElement).value)}
+          onKeyDown={(e) => e.key === 'Enter' && commit((e.target as HTMLInputElement).value)}
+        />{' '}
+        {inches ? 'in' : 'mm'}
+        {count !== null && <b> ({count})</b>}
+      </span>
     </div>
   );
 }
