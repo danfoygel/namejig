@@ -82,7 +82,7 @@ function Gaps({ d }: { d: Design }) {
   );
 }
 
-const gapThin = (d: Design, neck: number | null) => neck !== null && neck < (project.value.frame.minWeb || 0);
+const gapThin = (neck: number | null) => neck !== null && neck < (project.value.frame.minWeb || 0);
 
 /** The hovered gap's size and narrowest neck, for a view bar (null when no gap is hovered). */
 function gapStatus(d: Design) {
@@ -94,7 +94,7 @@ function gapStatus(d: Design) {
       {g.neck === null ? (
         `no neck, ${fmtLen(g.thick)} at its thickest`
       ) : (
-        <span class={gapThin(d, g.neck) ? 'warn' : undefined} title={gapThin(d, g.neck) ? `Thinner than the min frame neck (${fmtLen(project.value.frame.minWeb)}): it may snap` : undefined}>
+        <span class={gapThin(g.neck) ? 'warn' : undefined} title={gapThin(g.neck) ? `Thinner than the min frame neck (${fmtLen(project.value.frame.minWeb)}): it may snap` : undefined}>
           narrowest neck {fmtLen(g.neck, 2)}
         </span>
       )}
@@ -107,7 +107,7 @@ function GapHover({ d }: { d: Design }) {
   const g = d.gaps?.[hoverGap.value];
   if (!g) return null;
   const fs = d.frame.cover.w / 60;
-  const color = gapThin(d, g.neck) ? DROPPED : NECK;
+  const color = gapThin(g.neck) ? DROPPED : NECK;
   const halo = { stroke: '#fff', 'stroke-width': fs * 0.25, 'paint-order': 'stroke', 'stroke-linejoin': 'round' } as const;
   const at = g.neckAt;
   const r = g.neck !== null ? Math.max(g.neck / 2, 0.6) : 0;
