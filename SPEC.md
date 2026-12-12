@@ -35,12 +35,13 @@ Example numbers are from the original design (W = 10").
 
 ## 2. Design workflow (UI)
 
-The design is built in four explicit steps, walked in order with **Next** / **Back** (a stepper in the header shows where I am). Each step decides something, and the later steps build on it: changing a step's settings closes the steps after it until I walk forward again. Each step computes only as far as it needs, so the early steps are quick.
+The design is built in five explicit steps, walked in order with **Next** / **Back** (a stepper in the header shows where I am). Each step decides something, and the later steps build on it: changing a step's settings closes the steps after it until I walk forward again. Each step computes only as far as it needs, so the early steps are quick.
 
 - **Step 1 · Names & font**: names, arrangement, font, tracking, min neck, size and margins (items 1–4 below). Each word is shown in its own colour; nothing is cut into pieces yet. A quick estimate of the welds shows at once, and the exact layout replaces it a moment later.
 - **Step 2 · Pieces**: the piecing algorithm, piece size, seed and whether pieces stay within words (item 5). Pieces are shown with straight cuts and no connectors, and can be merged by hand. These are exactly the pieces step 3 starts from.
-- **Step 3 · Connectors**: knobs on the step-2 pieces, the uniqueness proof and the lock rule (§3), with the knob settings (min wall, lock margin, τ), **Try again** and colouring (item 6). Joints that get no unique knob merge their pieces (the repair loop); the view shows which.
-- **Step 4 · Frame & export**: frame, cover, fit, materials, engraving, the previews and export (items 7–9).
+- **Step 3 · Connectors**: knobs on the step-2 pieces, the uniqueness proof and the lock rule (§3), with the knob settings (min wall, lock margin, τ) and **Try again**. Joints that get no unique knob merge their pieces (the repair loop); the view shows which. Pieces are uncoloured in steps 2 and 3.
+- **Step 4 · Colours**: which tinted sheets are on offer (colour, name, on/off, pieces per colour), the automatic colouring and re-colour, and clicking a piece to change its colour (item 6), with the fewest colours the layout needs and a highlight of touching pieces that share one. A suncatcher preview shows the result in light.
+- **Step 5 · Frame & export**: frame, cover, fit, materials (sheet sizes, thickness, counts), engraving, the previews and export (items 7–9).
 
 1. **Names**: a list of one or more names. Multiple names are **merged** into one connected shape (touching or overlapping). The tool generates several arrangement candidates (stacked/centered with overlap, staggered, offset…) and I pick one. Line overlap and offset are adjustable.
 2. **Font**: one font per puzzle, from a **Google Fonts browser** with live preview of my actual names, filtered toward heavy weights. Favorites are saved locally. Letter-spacing slider (negative tracking) controls the weld.
