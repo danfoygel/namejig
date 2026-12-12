@@ -28,6 +28,8 @@ export interface ProofReport {
   failures: { kind: 'knob' | 'joint' | 'chiral'; i: number; j: number }[];
   /** knobless joints at least minJoint long (short enough to be accepted as plain contacts) */
   softContacts?: number;
+  /** joints between two words (Keep pieces within words): knobless by design */
+  wordSeams?: number;
   variants?: { v: number; merges: number; ms: number; bad: number[]; lock: boolean; pieces: number }[];
   ms: number;
   rejects: { geometry: number; chiral: number; border: number };
@@ -312,13 +314,15 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
     name = seg.name.slice(),
     unit = seg.unit.slice();
   const split = p.piecing.splitWords;
+  // a cut between two words carries no knob, so the words stay apart even at a seam
+  const seam = (j: Joint) => split && unit[j.a] !== unit[j.b];
   const premerge = seg.raw.slice();
   const stuck = new Set<string>();
   let adj = seg.adj;
   lap('partition');
   const base = new Rng((p.piecing.seed + v * 7) * 104729 + 3);
   let merges = 0;
-  let r = placeAllProved(adj, raw, lim, p.proof.tau, base, 0, (st, f) => progress(st + label, f));
+  let r = placeAllProved(adj, raw, lim, p.proof.tau, base, 0, (st, f) => progress(st + label, f), seam);
   lap('knobs');
   let bad = unresolved(r, adj, raw, softJoint);
   while (bad.length && merges < MAX_MERGES) {
@@ -328,7 +332,7 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
     merges++;
     adj = repair({ raw, name, unit, split }, sil, p, stuck);
     lap('repair');
-    r = placeAllProved(adj, raw, lim, p.proof.tau, base, merges, (st, f) => progress(st + label, f));
+    r = placeAllProved(adj, raw, lim, p.proof.tau, base, merges, (st, f) => progress(st + label, f), seam);
     lap('knobs');
     bad = unresolved(r, adj, raw, softJoint);
     if (bad.length >= prev.bad.length) {
@@ -341,6 +345,8 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   proof.merges = merges;
   proof.variant = v;
   const lock = lockRule(adj, raw.map((q) => q.outer), cuts, knobs, minJoint);
+  // a knob is not an option on a word seam, so don't point at one there
+  lock.knobless = lock.knobless.filter((id) => !seam(adj.joints[id]));
   const vlog = [{ v, merges, ms: Math.round(performance.now() - tv), bad: bad.map((j) => Math.round(j.length * 10) / 10), lock: lock.ok, pieces: raw.length }];
   // what is left in `bad` may include short joints of loose pieces; only failed knobs count here
   // (loose pieces are reported by the lock rule)
@@ -349,7 +355,8 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   // Joints that could not take a knob but are short enough to be plain contacts (and the lock rule
   // still holds without them) carry no knob; they cannot interlock, so they are not fits.
   const failedIdSet = new Set(failedIds);
-  proof.softContacts = adj.joints.filter((j) => !knobs[j.id] && j.length >= minJoint && !failedIdSet.has(j.id)).length;
+  proof.softContacts = adj.joints.filter((j) => !knobs[j.id] && j.length >= minJoint && !failedIdSet.has(j.id) && !seam(j)).length;
+  proof.wordSeams = adj.joints.filter(seam).length;
   if (!failedIds.length) {
     proof.ok = true;
     proof.failures = [];
@@ -454,6 +461,7 @@ interface Accepted {
  * Curve every joint. Joints of at least minJoint get a knob, and their whole cut is proved distinct
  * from every other knobbed cut (any rotation, translation or flip) and from its own mirror image.
  * Remaining joints get a gently bowed edge with no tab (they are not fits, so they need no proof).
+ * Joints for which `noKnob` holds (cuts between words) get only the bowed edge.
  */
 function placeAllProved(
   adj: Adjacency,
@@ -463,6 +471,7 @@ function placeAllProved(
   base: Rng,
   attempt: number,
   progress: Progress,
+  noKnob: (j: Joint) => boolean = () => false,
 ): { knobs: (Knob | null)[]; cuts: Pt[][]; failed: Joint[]; proof: ProofReport } {
   const rep = emptyProof(tau);
   const stats = { evals: 0 };
@@ -476,7 +485,7 @@ function placeAllProved(
   // could otherwise slide into it. Shortest first within each group: those have the fewest choices.
   const critical = (j: Joint) => j.length >= minJ * SOFT_JOINT_FACTOR || adj.counter[j.a] > 0.5 || adj.counter[j.b] > 0.5;
   const order = [...adj.joints]
-    .filter((j) => j.length >= minJ)
+    .filter((j) => j.length >= minJ && !noKnob(j))
     .sort((x, y) => Number(critical(y)) - Number(critical(x)) || x.length - y.length);
   const prof = { build: 0, sig: 0, chiral: 0, border: 0 };
   let tick = performance.now();

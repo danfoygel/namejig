@@ -241,7 +241,7 @@ export function DesignView() {
           color={FAILED}
           count={noKnob}
           label={r.failedCuts.length ? `${noKnob} · ${r.failedCuts.length} failed` : undefined}
-          title={`Every joint without a knob. Ringed: ${r.failedCuts.length} long enough to need a unique locking knob, but none fits. Thin: ${r.plainCuts.length} short contacts that are allowed to stay plain (too short for a knob, or accepted because every piece is still locked).`}
+          title={`Every joint without a knob. Ringed: ${r.failedCuts.length} long enough to need a unique locking knob, but none fits. Thin: ${r.plainCuts.length} cuts that are allowed to stay plain (too short for a knob, between two words, or accepted because every piece is still locked).`}
         >
           no-knob joints
         </Toggle>
@@ -545,10 +545,11 @@ export function ProofView() {
       <h3>Global uniqueness (no false fits, flipped or not)</h3>
       <ul>
         <li>
-          Knobs placed: <b>{pr.knobs}</b> on {r.jointCount} joints ({r.plainCuts.length} short contacts carry no knob and cannot interlock
+          Knobs placed: <b>{pr.knobs}</b> on {r.jointCount} joints ({r.plainCuts.length} cuts carry no knob and cannot interlock
           {pr.softContacts
             ? `; ${pr.softContacts} of them ${pr.softContacts === 1 ? 'has' : 'have'} no provably unique knob and ${pr.softContacts === 1 ? 'is' : 'are'} accepted because every piece is still locked`
-            : ''}).
+            : ''}
+          {pr.wordSeams ? `; ${pr.wordSeams} of them ${pr.wordSeams === 1 ? 'is a cut' : 'are cuts'} between words, knobless by design` : ''}).
         </li>
         <li>Every cut between two pieces is a classic jigsaw edge on a gently bowed line; cuts long enough to lock carry one tab. False-fit tolerance τ = {pr.tau} mm.</li>
         <li>

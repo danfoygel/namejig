@@ -226,7 +226,7 @@ function PiecesStep() {
             ))}
           </div>
         )}
-        <label class="field check" title="Piece each word on its own, so no piece crosses from one word into another (names on separate lines are separate words). Touching pieces in different words still get different colours.">
+        <label class="field check" title="Piece each word on its own, so no piece crosses from one word into another (names on separate lines are separate words). Cuts between words carry no knob. Touching pieces in different words still get different colours.">
           <input
             type="checkbox"
             checked={p.piecing.splitWords}
