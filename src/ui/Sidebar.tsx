@@ -5,6 +5,7 @@ import { Len, Num, Section, Select, Slider, fmtLen } from './controls';
 import { FontPicker } from './FontPicker';
 import { Thumb } from './svg';
 import { PieceScatter } from './PieceScatter';
+import { editCounts } from './LetterEditor';
 import type { Algorithm, Arrangement, SizingMode, Step, Stock } from '../model';
 
 const IN = 25.4;
@@ -54,6 +55,21 @@ function StepNav() {
   );
 }
 
+/** Letters reshaped by hand (in the view's "edit letters"): how many, and a way to undo them all. */
+function LetterEditsNote() {
+  const { live, stale } = editCounts(project.value);
+  if (!live && !stale) return <p class="muted small">To reshape a letter, tick “edit letters” above the design and drag its nodes.</p>;
+  return (
+    <p class="muted small">
+      {live > 0 && `${live} letter${live === 1 ? '' : 's'} reshaped by hand. `}
+      {stale > 0 && `${stale} reshaped letter${stale === 1 ? ' no longer applies' : 's no longer apply'}: the name or the font changed. `}
+      <button class="linkish" onClick={() => update((q) => void (q.letterEdits = []))}>
+        Reset all letters
+      </button>
+    </p>
+  );
+}
+
 function NamesStep() {
   const p = project.value;
   const d = design.value;
@@ -78,6 +94,8 @@ function NamesStep() {
                 onClick={() =>
                   update((q) => {
                     q.names.splice(i, 1);
+                    // letter edits name their name by index: follow the names that move up
+                    q.letterEdits = q.letterEdits.filter((e) => e.name !== i).map((e) => (e.name > i ? { ...e, name: e.name - 1 } : e));
                   })
                 }
               >
@@ -166,6 +184,7 @@ function NamesStep() {
           onChange={(v) => update((q) => void (q.piecing.minNeck = v))}
           title="Narrowest allowed acrylic: how wide the welds between letters must be, and later the necks of the knobs"
         />
+        <LetterEditsNote />
       </Section>
 
       <Section title="Size" badge={d && <span class="muted">{`${fmtLen(d.W)} × ${fmtLen(d.H)}`}</span>} open>

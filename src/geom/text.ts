@@ -149,6 +149,113 @@ export function pathToRings(path: opentype.Path): Ring[] {
   return rings;
 }
 
+// ---------- editable outlines ----------
+
+/**
+ * One node of a letter's outline: an on-curve point with its curve handles. `inH` shapes the curve
+ * arriving from the previous node, `outH` the one leaving for the next; a side with no handle is a
+ * straight line (unless the neighbour has one).
+ */
+export interface OutlineNode {
+  x: number;
+  y: number;
+  inH?: Pt;
+  outH?: Pt;
+}
+/** closed contours of nodes */
+export type Outline = OutlineNode[][];
+
+/**
+ * The outline of a glyph path as nodes. Quadratic curves (TrueType) become the equivalent cubics,
+ * so every node owns its own two handles and dragging one leaves its neighbours where they are.
+ */
+export function pathToOutline(path: opentype.Path): Outline {
+  const out: Outline = [];
+  let cur: OutlineNode[] = [];
+  const close = () => {
+    if (cur.length > 1) {
+      const a = cur[0],
+        b = cur[cur.length - 1];
+      // the contour ends back on its start point: one node, not two
+      if (Math.hypot(a.x - b.x, a.y - b.y) < 1e-9) {
+        a.inH = b.inH;
+        cur.pop();
+      }
+    }
+    if (cur.length > 2) out.push(cur);
+    cur = [];
+  };
+  for (const c of path.commands as any[]) {
+    const last = cur[cur.length - 1];
+    switch (c.type) {
+      case 'M':
+        close();
+        cur.push({ x: c.x, y: c.y });
+        break;
+      case 'L':
+        // fonts often have zero-length lines: one node, not two on the same spot
+        if (!last || Math.hypot(c.x - last.x, c.y - last.y) > 1e-9) cur.push({ x: c.x, y: c.y });
+        break;
+      case 'Q': {
+        const k = 2 / 3;
+        last.outH = { x: last.x + k * (c.x1 - last.x), y: last.y + k * (c.y1 - last.y) };
+        cur.push({ x: c.x, y: c.y, inH: { x: c.x + k * (c.x1 - c.x), y: c.y + k * (c.y1 - c.y) } });
+        break;
+      }
+      case 'C':
+        last.outH = { x: c.x1, y: c.y1 };
+        cur.push({ x: c.x, y: c.y, inH: { x: c.x2, y: c.y2 } });
+        break;
+      case 'Z':
+        close();
+        break;
+    }
+  }
+  close();
+  return out;
+}
+
+/** Move node k (counted through all contours) and its handles by `moves[k]` × `size`. */
+export function moveOutline(o: Outline, moves: Record<string, [number, number]>, size: number): Outline {
+  let k = 0;
+  return o.map((c) =>
+    c.map((n) => {
+      const m = moves[k++];
+      if (!m) return n;
+      const dx = m[0] * size,
+        dy = m[1] * size;
+      const t = (q?: Pt) => q && { x: q.x + dx, y: q.y + dy };
+      return { x: n.x + dx, y: n.y + dy, inH: t(n.inH), outH: t(n.outH) };
+    }),
+  );
+}
+
+export function mapOutline(o: Outline, f: (q: Pt) => Pt): Outline {
+  return o.map((c) =>
+    c.map((n) => {
+      const q = f(n);
+      return { x: q.x, y: q.y, inH: n.inH && f(n.inH), outH: n.outH && f(n.outH) };
+    }),
+  );
+}
+
+/** A straight side between two nodes, or a cubic when either has a handle on it. */
+export function outlineToRings(o: Outline): Ring[] {
+  const rings: Ring[] = [];
+  for (const c of o) {
+    const r: Pt[] = [{ x: c[0].x, y: c[0].y }];
+    for (let i = 0; i < c.length; i++) {
+      const a = c[i],
+        b = c[(i + 1) % c.length];
+      if (a.outH || b.inH) flattenCubic(r, a, a.outH ?? a, b.inH ?? b, b);
+      else r.push({ x: b.x, y: b.y });
+    }
+    r.pop(); // back at the start
+    if (r.length > 2) rings.push(r);
+  }
+  return rings;
+}
+
 // ---------- layout ----------
 
 export interface GlyphShape {
@@ -156,6 +263,10 @@ export interface GlyphShape {
   shapes: Shape[];
   /** index of the whitespace-separated word this glyph belongs to */
   word: number;
+  /** index of the letter in the text (code points): what a letter edit names */
+  index: number;
+  /** the outline as nodes, with any edits applied, in the same coordinates as `shapes` */
+  outline: Outline;
 }
 
 export interface TextLayout {
@@ -170,15 +281,26 @@ export interface TextLayout {
  * Lay out `text` with the baseline at y=0, starting at x=0, with em size `size` mm.
  * `tracking` is extra spacing in em units (negative pulls letters together to weld them).
  * `fast` estimates the auto-weld from outline profiles instead of proving a `weldNeck`-wide joint.
+ * `edits` moves outline nodes of some letters (by letter index; see `moveOutline`).
  */
-export function layoutText(font: LoadedFont, text: string, size: number, tracking: number, weldNeck = 0, fast = false): TextLayout {
+export function layoutText(
+  font: LoadedFont,
+  text: string,
+  size: number,
+  tracking: number,
+  weldNeck = 0,
+  fast = false,
+  edits?: Map<number, Record<string, [number, number]>>,
+): TextLayout {
   const glyphs: GlyphShape[] = [];
   const missing: string[] = [];
   let x = 0;
   let prev: { g: opentype.Glyph; f: opentype.Font } | null = null;
   let word = 0;
   let inWord = false;
+  let index = -1;
   for (const ch of [...text]) {
+    index++;
     if (!ch.trim()) {
       if (inWord) word++;
       inWord = false;
@@ -196,7 +318,12 @@ export function layoutText(font: LoadedFont, text: string, size: number, trackin
     const scale = size / f.unitsPerEm;
     if (prev && prev.f === f) x += f.getKerningValue(prev.g, g) * scale;
     const path = g.getPath(x, 0, size);
-    const rings = pathToRings(path);
+    const moves = edits?.get(index);
+    let outline = pathToOutline(path);
+    // an unedited letter is flattened from the path itself, exactly as before edits existed
+    if (moves) outline = moveOutline(outline, moves, size);
+    const rings = moves ? outlineToRings(outline) : pathToRings(path);
+    const x0 = x;
     if (rings.length) {
       let shapes = unionRings(rings);
       if (weldNeck > 0 && glyphs.length && fast) {
@@ -229,7 +356,9 @@ export function layoutText(font: LoadedFont, text: string, size: number, trackin
           }
         }
       }
-      glyphs.push({ char: ch, shapes, word });
+      // the weld moved the letter by x - x0: move its outline with it
+      const shift = x - x0;
+      glyphs.push({ char: ch, shapes, word, index, outline: shift ? mapOutline(outline, (q) => ({ x: q.x + shift, y: q.y })) : outline });
     }
     x += (g.advanceWidth ?? 0) * scale + tracking * size;
     prev = { g, f };

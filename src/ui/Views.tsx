@@ -7,6 +7,7 @@ import type { Pt, Shape } from '../geom/types';
 import { applyPlacement } from '../geom/nest';
 import { P, lineD, bboxOf } from './svg';
 import { fmtLen } from './controls';
+import { LetterEditor, editCounts, justDragged, letterEdited, resetLetter, type LetterRef } from './LetterEditor';
 
 export function stockColor(p: Project, id: string): string {
   const s = p.materials.stock.find((x) => x.id === id);
@@ -103,9 +104,13 @@ function Regions(props: { d: Design; items: { shapes: Shape[]; color: string }[]
   );
 }
 
-/** Step 1: the names in their pocket, one colour per word. */
+/** Step 1: the names in their pocket, one colour per word. In "edit letters", drag a letter's nodes to reshape it. */
 export function WordsView() {
   const d = design.value!;
+  const p = project.value;
+  const svg = useRef<SVGSVGElement>(null);
+  const [editing, setEditing] = useState(false);
+  const [sel, setSel] = useState<LetterRef | null>(null);
   const hover = hoverPiece.value;
   const w = d.words[hover];
   const hb = w ? bboxOf(w.shapes) : null;
@@ -114,26 +119,60 @@ export function WordsView() {
     const g = d.sil.glyphs.filter((x) => x.name === wd.name && (wd.word < 0 || x.word === wd.word)).map((x) => x.char);
     return g.join('');
   };
+  const selGlyph = sel && d.sil.glyphs.find((g) => g.name === sel.name && g.index === sel.index);
+  const counts = editCounts(p);
+  const status = () => {
+    if (!editing)
+      return hb ? (
+        <b class="hoverdims">
+          {text(hover)}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
+        </b>
+      ) : d.approx ? (
+        <span class="warn">quick estimate, working out the exact welds…</span>
+      ) : (
+        'hover a word for its size'
+      );
+    if (!selGlyph) return 'click a letter to reshape it';
+    return (
+      <>
+        <b>“{selGlyph.char}”</b>: drag a node to reshape it · double-click a node to put it back
+        {letterEdited(p, sel!) && (
+          <>
+            {' '}
+            · <button class="linkish" onClick={() => resetLetter(sel!)}>reset letter</button>
+          </>
+        )}
+      </>
+    );
+  };
   return (
     <div class="viewwrap">
       <div class="viewbar">
+        <label title="Reshape letters by dragging the nodes of their outlines, e.g. to fill a small gap">
+          <input
+            type="checkbox"
+            checked={editing}
+            onChange={() => {
+              setEditing(!editing);
+              setSel(null);
+              hoverPiece.value = -1;
+            }}
+          />{' '}
+          edit letters
+        </label>
         <span class="muted">
-          {d.words.length} word{d.words.length === 1 ? '' : 's'} · L1 {fmtLen(d.W)} × {fmtLen(d.H)} · cap height {fmtLen(d.sil.capHeight)} ·{' '}
-          {hb ? (
-            <b class="hoverdims">
-              {text(hover)}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
-            </b>
-          ) : d.approx ? (
-            <span class="warn">quick estimate, working out the exact welds…</span>
-          ) : (
-            'hover a word for its size'
-          )}
+          {d.words.length} word{d.words.length === 1 ? '' : 's'} · L1 {fmtLen(d.W)} × {fmtLen(d.H)} · cap height {fmtLen(d.sil.capHeight)}
+          {counts.live > 0 && ` · ${counts.live} letter${counts.live === 1 ? '' : 's'} reshaped`} · {status()}
         </span>
       </div>
-      <svg class="canvas" viewBox={coverBox(d)} preserveAspectRatio="xMidYMid meet">
+      <svg class="canvas" ref={svg} viewBox={coverBox(d)} preserveAspectRatio="xMidYMid meet" onClick={() => editing && !justDragged() && setSel(null)}>
         <Backdrop d={d} />
-        <Regions d={d} items={d.words} nums={false} />
+        {/* while editing, the letters take the pointer: no word hover */}
+        <g pointer-events={editing ? 'none' : undefined}>
+          <Regions d={d} items={d.words} nums={false} dim={editing && !!selGlyph} />
+        </g>
         <Overlay d={d} />
+        {editing && <LetterEditor d={d} svg={svg} sel={sel} onSelect={setSel} />}
       </svg>
     </div>
   );
