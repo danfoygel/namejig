@@ -189,7 +189,7 @@ function repair(ps: Parts, sil: Silhouette, p: Project, stuck: Set<string>): Adj
   const { raw, name } = ps;
   const size = p.piecing.pieceSize;
   for (let guard = 0; guard < 2000; guard++) {
-    const adj = extractJoints(raw, sil.shapes, sil.voids);
+    const adj = extractJoints(raw, sil.shapes, sil.voids, sil.walls);
     // 1. tiny pieces
     let worst = -1,
       wa = Infinity;
@@ -214,7 +214,7 @@ function repair(ps: Parts, sil: Silhouette, p: Project, stuck: Set<string>): Adj
     }
     return adj;
   }
-  return extractJoints(raw, sil.shapes, sil.voids);
+  return extractJoints(raw, sil.shapes, sil.voids, sil.walls);
 }
 
 /** The step-2 pieces: what makePieces starts from, before any connectors. */
@@ -277,7 +277,7 @@ export function mergeSegments(seg: Segmentation, sil: Silhouette, pairs: [number
   const members = [...groups.values()];
   const raw = members.map((g) => shape.get(find(g[0]))!);
   return {
-    seg: { raw, name: members.map((g) => seg.name[g[0]]), unit: members.map((g) => seg.unit[g[0]]), adj: extractJoints(raw, sil.shapes, sil.voids) },
+    seg: { raw, name: members.map((g) => seg.name[g[0]]), unit: members.map((g) => seg.unit[g[0]]), adj: extractJoints(raw, sil.shapes, sil.voids, sil.walls) },
     members,
     applied,
   };
