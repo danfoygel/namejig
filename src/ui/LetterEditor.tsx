@@ -3,7 +3,7 @@ import type { RefObject } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import { project, update } from '../state';
 import type { Design } from '../pipeline';
-import { editApplies, fontKey, laidOutNames, NOMINAL_EM, type Project } from '../model';
+import { editActive, editApplies, fontKey, laidOutNames, NOMINAL_EM, type Project } from '../model';
 import type { Outline } from '../geom/text';
 import type { Pt } from '../geom/types';
 import { P } from './svg';
@@ -75,10 +75,11 @@ function editFor(q: Project, l: LetterRef, make: boolean) {
 }
 
 function dropEmpty(q: Project) {
-  q.letterEdits = q.letterEdits.filter((e) => Object.keys(e.moves).length > 0);
+  q.letterEdits = q.letterEdits.filter(editActive);
 }
 
-export function resetLetter(l: LetterRef) {
+/** Put a letter back in the shape the font gives it (its place in front or behind stays). */
+export function resetShape(l: LetterRef) {
   update((q) => {
     const e = editFor(q, l, false);
     if (e) e.moves = {};
@@ -86,10 +87,23 @@ export function resetLetter(l: LetterRef) {
   });
 }
 
-/** Is this letter reshaped (by an edit that applies)? */
-export function letterEdited(p: Project, l: LetterRef): boolean {
+/**
+ * Send a letter in front of (or behind) every other letter, where they overlap. The letter in front
+ * owns the overlap: it decides which word, and so which pieces, the overlap belongs to.
+ */
+export function sendTo(l: LetterRef, where: 'front' | 'back') {
+  update((q) => {
+    const e = editFor(q, l, true)!;
+    const others = q.letterEdits.filter((x) => x !== e && editApplies(q, x)).map((x) => x.z ?? 0);
+    e.z = where === 'front' ? Math.max(0, ...others) + 1 : Math.min(0, ...others) - 1;
+    dropEmpty(q);
+  });
+}
+
+/** Has this letter been reshaped (by an edit that applies)? */
+export function letterReshaped(p: Project, l: LetterRef): boolean {
   const e = editFor(p, l, false);
-  return !!e && editApplies(p, e);
+  return !!e && editApplies(p, e) && Object.keys(e.moves).length > 0;
 }
 
 /** The letters as click targets, and the selected letter's nodes to drag. Drawn over the words. */
@@ -167,8 +181,8 @@ export function LetterEditor(props: { d: Design; svg: RefObject<SVGSVGElement | 
   let k = 0;
   return (
     <g>
-      {/* click targets: every letter */}
-      {glyphs.map((x, i) => (
+      {/* click targets: every letter, the front one on top (sil.glyphs is front first) */}
+      {glyphs.map((x, i) => ({ x, i })).reverse().map(({ x, i }) => (
         <P
           shapes={x.shapes}
           fill={i === gi ? 'none' : '#000'}

@@ -1,8 +1,8 @@
 // End-to-end design pipeline (pure apart from font fetching). Runs in a Web Worker; also used by tests.
-import { laidOutNames, nameEdits, type Arrangement, type Project, type Step } from './model';
+import { laidOutNames, layoutEdits, type Arrangement, type Project, type Step } from './model';
 import type { Pt, Shape } from './geom/types';
 import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/text';
-import { arrange, NOMINAL_EM, sizeAndPlace, type Silhouette } from './geom/layout';
+import { arrange, NOMINAL_EM, reshapeLetters, sizeAndPlace, type Silhouette } from './geom/layout';
 import { buildFrame, buildL2, type FrameGeom, type Part } from './geom/frame';
 import { makePieces, mergeSegments, rawPartition, segment, type PieceResult, type Progress } from './geom/piecing';
 import { colorPieces, minColors, type MinColors } from './geom/color';
@@ -112,30 +112,30 @@ export async function getFont(p: Project): Promise<LoadedFont> {
 function layouts(font: LoadedFont, p: Project, fast: boolean): TextLayout[] {
   return laidOutNames(p).map((i) => {
     const text = p.names[i].text.trim();
-    const edits = nameEdits(p, i);
-    const ek = JSON.stringify([...edits]);
-    return cached(`lay|${fast}|${p.font.id}|${p.font.weight}|${p.tracking}|${p.piecing.minNeck}|${text}|${!!font.ext}|${ek}`, () =>
-      layoutText(font, text, NOMINAL_EM, p.tracking, Math.max(3.5, p.piecing.minNeck * 1.2), fast, edits),
+    return cached(`lay|${fast}|${p.font.id}|${p.font.weight}|${p.tracking}|${p.piecing.minNeck}|${text}|${!!font.ext}`, () =>
+      layoutText(font, text, NOMINAL_EM, p.tracking, Math.max(3.5, p.piecing.minNeck * 1.2), fast),
     );
   });
 }
 
 /** The letter edits in effect, as a cache key. */
-const editsKey = (p: Project) => JSON.stringify(laidOutNames(p).map((i) => [...nameEdits(p, i)]));
+const editsKey = (p: Project) => JSON.stringify(layoutEdits(p).map((m) => [...m]));
 
 /**
  * The names laid out and sized. `fast` estimates the welds and stacking from outline profiles (tens
  * of milliseconds instead of seconds), unless the exact layout is already known.
  */
 export function silhouetteFor(font: LoadedFont, p: Project, kind: Arrangement = p.arrangement, fast = false): Silhouette {
-  const base = (f: boolean) => `${f}|${p.font.id}|${p.font.weight}|${p.tracking}|${p.names.map((n) => n.text).join('/')}|${kind}|${p.lineOverlap}|${p.slideNames}|${p.piecing.minNeck}|${editsKey(p)}`;
-  const key = (f: boolean) => `sil|${base(f)}|${JSON.stringify(p.sizing)}|${JSON.stringify(p.margins)}|${JSON.stringify(p.frame.holes)}|${p.piecing.splitWords}`;
+  const base = (f: boolean) => `${f}|${p.font.id}|${p.font.weight}|${p.tracking}|${p.names.map((n) => n.text).join('/')}|${kind}|${p.lineOverlap}|${p.slideNames}|${p.piecing.minNeck}`;
+  // letter edits reshape letters in place: they leave the slow part (welds, stacking) alone
+  const key = (f: boolean) => `sil|${base(f)}|${editsKey(p)}|${JSON.stringify(p.sizing)}|${JSON.stringify(p.margins)}|${JSON.stringify(p.frame.holes)}|${p.piecing.splitWords}`;
   if (fast && memo.has(`arr|${base(false)}`)) fast = false;
   return cached(key(fast), () => {
     const ls = layouts(font, p, fast);
     // the slow part (welding and stacking) does not depend on size, margins or word splitting
     const placed = cached(`arr|${base(fast)}`, () => arrange(ls, kind, p.lineOverlap, p.piecing.minNeck * 0.8, p.slideNames, fast));
-    const sil = sizeAndPlace(p, placed, ls[0]?.capHeight ?? 70, fast);
+    // positions and size come from the letters as the font draws them; edits reshape in place
+    const sil = sizeAndPlace(p, reshapeLetters(placed, layoutEdits(p)), ls[0]?.capHeight ?? 70, fast, placed);
     const missing = [...new Set(ls.flatMap((l) => l.missing))];
     if (missing.length) sil.warnings.push(`The font has no glyph for: ${missing.join(' ')}`);
     if (fast) sil.approx = true;

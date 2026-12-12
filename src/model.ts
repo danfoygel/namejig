@@ -24,6 +24,18 @@ export interface LetterEdit {
   font: string;
   /** node index → how far it moved, in em (y down) */
   moves: Record<string, [number, number]>;
+  /**
+   * stacking order where letters overlap: a letter with a higher z is in front and owns the overlap
+   * (it decides which word, and so which pieces, the overlap belongs to). 0 or absent: as laid out,
+   * where earlier letters are in front.
+   */
+  z?: number;
+}
+
+/** What a letter edit does to its letter. */
+export interface LetterChange {
+  moves: Record<string, [number, number]>;
+  z: number;
 }
 
 export interface Stock {
@@ -177,17 +189,23 @@ export function migrate(p: Partial<Project>): Project {
 /** The font a letter edit was made in. */
 export const fontKey = (p: Project): string => `${p.font.id}@${p.font.weight}`;
 
-/** Does this letter edit still apply (same name text, same font)? */
+/** Does a letter edit change anything? */
+export const editActive = (e: LetterEdit): boolean => Object.keys(e.moves).length > 0 || !!e.z;
+
+/** Does this letter edit still apply (same name text, same font) and change anything? */
 export function editApplies(p: Project, e: LetterEdit): boolean {
-  return e.font === fontKey(p) && p.names[e.name]?.text.trim() === e.text && Object.keys(e.moves).length > 0;
+  return e.font === fontKey(p) && p.names[e.name]?.text.trim() === e.text && editActive(e);
 }
 
 /** The letter edits in effect for name `name` (an index into `names`), by letter index. */
-export function nameEdits(p: Project, name: number): Map<number, Record<string, [number, number]>> {
-  const m = new Map<number, Record<string, [number, number]>>();
-  for (const e of p.letterEdits) if (e.name === name && editApplies(p, e)) m.set(e.index, e.moves);
+export function nameEdits(p: Project, name: number): Map<number, LetterChange> {
+  const m = new Map<number, LetterChange>();
+  for (const e of p.letterEdits) if (e.name === name && editApplies(p, e)) m.set(e.index, { moves: e.moves, z: e.z ?? 0 });
   return m;
 }
+
+/** The letter edits in effect, by name in layout order (blank names skipped) and letter index. */
+export const layoutEdits = (p: Project): Map<number, LetterChange>[] => laidOutNames(p).map((i) => nameEdits(p, i));
 
 /** Index into `names` of each name that is laid out (the non-blank ones), in layout order. */
 export const laidOutNames = (p: Project): number[] => p.names.flatMap((n, i) => (n.text.trim() ? [i] : []));

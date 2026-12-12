@@ -267,6 +267,10 @@ export interface GlyphShape {
   index: number;
   /** the outline as nodes, with any edits applied, in the same coordinates as `shapes` */
   outline: Outline;
+  /** stacking order where letters overlap (see `LetterEdit.z`); absent = 0 */
+  z?: number;
+  /** reshaped by hand (its nodes moved) */
+  reshaped?: boolean;
 }
 
 export interface TextLayout {
@@ -281,17 +285,10 @@ export interface TextLayout {
  * Lay out `text` with the baseline at y=0, starting at x=0, with em size `size` mm.
  * `tracking` is extra spacing in em units (negative pulls letters together to weld them).
  * `fast` estimates the auto-weld from outline profiles instead of proving a `weldNeck`-wide joint.
- * `edits` moves outline nodes of some letters (by letter index; see `moveOutline`).
+ * Letters are laid out as the font draws them: letter edits are applied afterwards, in place
+ * (`reshapeLetters`), so reshaping a letter never moves it or the others.
  */
-export function layoutText(
-  font: LoadedFont,
-  text: string,
-  size: number,
-  tracking: number,
-  weldNeck = 0,
-  fast = false,
-  edits?: Map<number, Record<string, [number, number]>>,
-): TextLayout {
+export function layoutText(font: LoadedFont, text: string, size: number, tracking: number, weldNeck = 0, fast = false): TextLayout {
   const glyphs: GlyphShape[] = [];
   const missing: string[] = [];
   let x = 0;
@@ -318,11 +315,8 @@ export function layoutText(
     const scale = size / f.unitsPerEm;
     if (prev && prev.f === f) x += f.getKerningValue(prev.g, g) * scale;
     const path = g.getPath(x, 0, size);
-    const moves = edits?.get(index);
-    let outline = pathToOutline(path);
-    // an unedited letter is flattened from the path itself, exactly as before edits existed
-    if (moves) outline = moveOutline(outline, moves, size);
-    const rings = moves ? outlineToRings(outline) : pathToRings(path);
+    const outline = pathToOutline(path);
+    const rings = pathToRings(path);
     const x0 = x;
     if (rings.length) {
       let shapes = unionRings(rings);

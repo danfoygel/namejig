@@ -7,7 +7,7 @@ import type { Pt, Shape } from '../geom/types';
 import { applyPlacement } from '../geom/nest';
 import { P, lineD, bboxOf } from './svg';
 import { fmtLen } from './controls';
-import { LetterEditor, editCounts, justDragged, letterEdited, resetLetter, type LetterRef } from './LetterEditor';
+import { LetterEditor, editCounts, justDragged, letterReshaped, resetShape, sendTo, type LetterRef } from './LetterEditor';
 
 export function stockColor(p: Project, id: string): string {
   const s = p.materials.stock.find((x) => x.id === id);
@@ -157,15 +157,22 @@ export function WordsView() {
         'hover a word for its size'
       );
     if (!selGlyph) return 'click a letter to reshape it';
+    const l = sel!;
+    const act = (label: string, title: string, f: () => void) => (
+      <>
+        {' · '}
+        <button class="linkish" title={title} onClick={f}>
+          {label}
+        </button>
+      </>
+    );
     return (
       <>
-        <b>“{selGlyph.char}”</b>: drag a node to reshape it · double-click a node to put it back
-        {letterEdited(p, sel!) && (
-          <>
-            {' '}
-            · <button class="linkish" onClick={() => resetLetter(sel!)}>reset letter</button>
-          </>
-        )}
+        <b>“{selGlyph.char}”</b>
+        {selGlyph.z > 0 ? ' (in front)' : selGlyph.z < 0 ? ' (behind)' : ''}: drag a node to reshape it · double-click a node to put it back
+        {act('send to front', 'Where this letter overlaps others, it is on top: the overlap belongs to its word (and its pieces)', () => sendTo(l, 'front'))}
+        {act('send to back', 'Where this letter overlaps others, they are on top: the overlap belongs to their words', () => sendTo(l, 'back'))}
+        {letterReshaped(p, l) && act('reset to original shape', "Put every node of this letter back where the font has it", () => resetShape(l))}
       </>
     );
   };
@@ -186,7 +193,7 @@ export function WordsView() {
         </label>
         <span class="muted">
           {d.words.length} word{d.words.length === 1 ? '' : 's'} · L1 {fmtLen(d.W)} × {fmtLen(d.H)} · cap height {fmtLen(d.sil.capHeight)}
-          {counts.live > 0 && ` · ${counts.live} letter${counts.live === 1 ? '' : 's'} reshaped`} · {status()}
+          {counts.live > 0 && ` · ${counts.live} letter${counts.live === 1 ? '' : 's'} edited`} · {status()}
         </span>
       </div>
       <svg class="canvas" ref={svg} viewBox={coverBox(d)} preserveAspectRatio="xMidYMid meet" onClick={() => editing && !justDragged() && setSel(null)}>
@@ -195,6 +202,13 @@ export function WordsView() {
         <g pointer-events={editing ? 'none' : undefined}>
           <Regions d={d} items={d.words} nums={false} dim={editing && !!selGlyph} />
         </g>
+        {/* letters reshaped by hand: subtle stripes, across the way of the empty-space hatching */}
+        <defs>
+          <pattern id="reshapedStripe" patternUnits="userSpaceOnUse" width="3" height="3" patternTransform="rotate(-45)">
+            <line x1="0" y1="0" x2="0" y2="3" stroke="#fff" stroke-width="0.9" stroke-opacity="0.45" />
+          </pattern>
+        </defs>
+        <P shapes={d.sil.glyphs.flatMap((g) => g.visible ?? [])} fill="url(#reshapedStripe)" pointer-events="none" />
         <Overlay d={d} />
         {editing && <LetterEditor d={d} svg={svg} sel={sel} onSelect={setSel} />}
       </svg>
