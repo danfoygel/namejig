@@ -1,9 +1,10 @@
 // Multi-name arrangement, connectivity, sizing. Produces the puzzle silhouette in body coords
 // (origin = top-left of L1, y down).
-import { NOMINAL_EM, type Arrangement, type Project } from '../model';
+import { NOMINAL_EM, type Arrangement, type LetterChange, type Project } from '../model';
 import type { Pt, Shape } from './types';
 import {
   difference,
+  unionRings,
   intersect,
   offset,
   opening,
@@ -14,7 +15,7 @@ import {
   translateShapes,
   union,
 } from './clip';
-import { mapOutline, type GlyphShape, type Outline, type TextLayout } from './text';
+import { mapOutline, moveOutline, outlineToRings, type GlyphShape, type Outline, type TextLayout } from './text';
 import { connector } from './connect';
 import { bodies, COL, profile, profileGap } from './profile';
 
@@ -40,7 +41,7 @@ export interface Silhouette {
    * glyphs in body coords, tagged with name (in layout order: blank names are skipped), word and
    * letter index, with their outlines as nodes (for editing them by hand)
    */
-  glyphs: { name: number; word: number; char: string; index: number; shapes: Shape[]; outline: Outline }[];
+  glyphs: { name: number; word: number; char: string; index: number; shapes: Shape[]; outline: Outline; z: number; reshaped: boolean; visible?: Shape[] }[];
   /** detached small components (dots), indices into shapes */
   dotIdx: number[];
   /** where the L2 frame beside the outer ring is cut away (see buildL2): no wall there */
@@ -198,15 +199,44 @@ function bestSlide(above: Shape[], next: Shape[], reach: number, depth: number):
   return pick * COL;
 }
 
+/**
+ * Apply letter edits to names already laid out, in place: each reshaped letter keeps the position
+ * the font gave it, and so does everything else. `edits` is by name (layout order), then letter index.
+ */
+export function reshapeLetters(placed: NamePlacement[], edits: Map<number, LetterChange>[]): NamePlacement[] {
+  return placed.map((n) => {
+    const ch = edits[n.index];
+    if (!ch?.size) return n;
+    let reshaped = false;
+    const glyphs = n.glyphs.map((g) => {
+      const c = ch.get(g.index);
+      if (!c) return g;
+      const out: GlyphShape = { ...g, z: c.z };
+      if (Object.keys(c.moves).length) {
+        out.outline = moveOutline(g.outline, c.moves, NOMINAL_EM);
+        out.shapes = unionRings(outlineToRings(out.outline));
+        out.reshaped = true;
+        reshaped = true;
+      }
+      return out;
+    });
+    return { ...n, glyphs, shapes: reshaped ? union(glyphs.flatMap((g) => g.shapes)) : n.shapes };
+  });
+}
+
 export interface SizedLayout {
   sil: Silhouette;
 }
 
-/** Scale + position the arranged names inside the body, per sizing mode. `fast` skips the thin-neck check. */
-export function sizeAndPlace(p: Project, placed: NamePlacement[], capHeightNominal: number, fast = false): Silhouette {
+/**
+ * Scale + position the arranged names inside the body, per sizing mode. `fast` skips the thin-neck
+ * check. The scale and position come from `frame` (the names as the font draws them, by default
+ * `placed`), so reshaping letters by hand moves and resizes nothing.
+ */
+export function sizeAndPlace(p: Project, placed: NamePlacement[], capHeightNominal: number, fast = false, frame: NamePlacement[] = placed): Silhouette {
   const warnings: string[] = [];
   const all = union(placed.flatMap((n) => n.shapes));
-  const bb = shapesBBox(all);
+  const bb = shapesBBox(frame === placed ? all : union(frame.flatMap((n) => n.shapes)));
   const w0 = bb.maxX - bb.minX,
     h0 = bb.maxY - bb.minY;
   const { side, top, bottom } = p.margins;
@@ -247,16 +277,34 @@ export function sizeAndPlace(p: Project, placed: NamePlacement[], capHeightNomin
     return out;
   };
   const multiWord = placed.some((n) => new Set(n.glyphs.map((g) => g.word)).size > 1);
+  const wordsOf = (n: NamePlacement) => [...new Set(n.glyphs.map((g) => g.word))].sort((a, b) => a - b);
   const wordUnits = placed.flatMap((n) => {
-    const ws = [...new Set(n.glyphs.map((g) => g.word))].sort((a, b) => a - b);
+    const ws = wordsOf(n);
     if (ws.length < 2) return [{ name: n.index, word: -1, shapes: n.shapes }];
     return ws.map((w) => ({ name: n.index, word: w, shapes: union(n.glyphs.filter((g) => g.word === w).flatMap((g) => g.shapes)) }));
   });
-  const words = exclusive(wordUnits);
-  const regions = p.piecing.splitWords || !multiWord ? words : exclusive(placed.map((n) => ({ name: n.index, word: -1, shapes: n.shapes })));
-  const glyphs = placed.flatMap((n) =>
-    n.glyphs.map((g) => ({ name: n.index, word: g.word, char: g.char, index: g.index, shapes: transformShapes(g.shapes, f), outline: mapOutline(g.outline, f) })),
-  );
+  const byName = p.piecing.splitWords || !multiWord ? null : placed.map((n) => ({ name: n.index, word: -1, shapes: n.shapes }));
+  // Letters sent to the front or back (z ≠ 0): ownership of overlaps goes letter by letter.
+  const stacked = placed.some((n) => n.glyphs.some((g) => g.z));
+  const words = stacked ? stackedRegions(placed, f, wordUnits, (n) => wordsOf(n).length > 1) : exclusive(wordUnits);
+  const regions = !byName ? words : stacked ? stackedRegions(placed, f, byName, () => false) : exclusive(byName);
+  // front letters first: the per-letter piecing gives an overlap to the first letter holding it
+  const glyphs: Silhouette['glyphs'] = frontFirst(placed).map(({ n, g }) => ({
+    name: n.index,
+    word: g.word,
+    char: g.char,
+    index: g.index,
+    shapes: transformShapes(g.shapes, f),
+    outline: mapOutline(g.outline, f),
+    z: g.z ?? 0,
+    reshaped: !!g.reshaped,
+  }));
+  // what shows of each reshaped letter: what no letter in front of it covers (striped in step 1)
+  glyphs.forEach((g, i) => {
+    if (!g.reshaped) return;
+    const front = glyphs.slice(0, i).flatMap((x) => x.shapes);
+    g.visible = front.length ? difference(g.shapes, union(front)) : g.shapes;
+  });
 
   // Components: largest is the body; small ones are dots. Big extra components = not welded.
   const areas = shapes.map(shapeArea);
@@ -288,6 +336,35 @@ export function sizeAndPlace(p: Project, placed: NamePlacement[], capHeightNomin
   if (intersect(holeClear, shapes).length) warnings.push('A hanging hole is too close to the name: increase the top/side margin.');
 
   return { shapes, regions, words, glyphs, dotIdx, W, H, scale, capHeight: capHeightNominal * scale, warnings };
+}
+
+/** Every letter, front first: higher z first, then (as laid out) earlier names and letters first. */
+function frontFirst(placed: NamePlacement[]): { n: NamePlacement; g: GlyphShape }[] {
+  const all = placed.flatMap((n) => n.glyphs.map((g) => ({ n, g })));
+  return all.map((x, i) => ({ ...x, i })).sort((a, b) => (b.g.z ?? 0) - (a.g.z ?? 0) || a.i - b.i);
+}
+
+/**
+ * Exclusive regions for `units` (whole names, or words), built letter by letter: each letter owns
+ * what no letter in front of it covers, and a unit is what its letters own. With every z at 0 this
+ * is the same as giving overlaps to earlier units.
+ */
+function stackedRegions(
+  placed: NamePlacement[],
+  f: (q: Pt) => Pt,
+  units: { name: number; word: number }[],
+  perWord: (n: NamePlacement) => boolean,
+): Silhouette['regions'] {
+  const owned = new Map<string, Shape[]>();
+  let taken: Shape[] = [];
+  for (const { n, g } of frontFirst(placed)) {
+    const s = transformShapes(g.shapes, f);
+    const own = taken.length ? difference(s, taken) : s;
+    taken = taken.length ? union(taken, s) : s;
+    const key = `${n.index}|${perWord(n) ? g.word : -1}`;
+    owned.set(key, [...(owned.get(key) ?? []), ...own]);
+  }
+  return units.map((u) => ({ name: u.name, word: u.word, shapes: union(owned.get(`${u.name}|${u.word}`) ?? []).filter((x) => shapeArea(x) > 0.05) }));
 }
 
 function circleRing(cx: number, cy: number, r: number) {

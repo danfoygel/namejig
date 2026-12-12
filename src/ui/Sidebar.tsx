@@ -55,14 +55,14 @@ function StepNav() {
   );
 }
 
-/** Letters reshaped by hand (in the view's "edit letters"): how many, and a way to undo them all. */
+/** Letters edited by hand (reshaped or sent to front/back, in the view's "edit letters"): how many, and a way to undo them all. */
 function LetterEditsNote() {
   const { live, stale } = editCounts(project.value);
-  if (!live && !stale) return <p class="muted small">To reshape a letter, tick “edit letters” above the design and drag its nodes.</p>;
+  if (!live && !stale) return <p class="muted small">To reshape a letter or send it to the front or back, tick “edit letters” above the design and click it.</p>;
   return (
     <p class="muted small">
-      {live > 0 && `${live} letter${live === 1 ? '' : 's'} reshaped by hand. `}
-      {stale > 0 && `${stale} reshaped letter${stale === 1 ? ' no longer applies' : 's no longer apply'}: the name or the font changed. `}
+      {live > 0 && `${live} letter${live === 1 ? '' : 's'} edited by hand (reshaped, striped in the view, or sent to front/back). `}
+      {stale > 0 && `${stale} letter edit${stale === 1 ? ' no longer applies' : 's no longer apply'}: the name or the font changed. `}
       <button class="linkish" onClick={() => update((q) => void (q.letterEdits = []))}>
         Reset all letters
       </button>
