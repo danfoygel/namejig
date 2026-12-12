@@ -408,10 +408,12 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
   const knobs = mode !== 'colours';
   const colours = mode !== 'connectors' && !!d.minColors;
   const clash = colours ? [...new Set(d.colorConflicts.flat())] : [];
+  // the sidebar's highlight checkboxes are in step 3 only: later steps that reuse this view don't show their highlights
+  const step3 = mode === 'connectors';
   // joints too short for any knob (the length the sidebar shows), when that highlight is on
-  const shortCuts = knobs && showShortJoints.value ? r.shortCuts : [];
+  const shortCuts = step3 && showShortJoints.value ? r.shortCuts : [];
   // pieces whose narrowest neck is under the sidebar's threshold, when that highlight is on
-  const thin = knobs ? [...thinNecks(r.necks)] : [];
+  const thin = step3 ? [...thinNecks(r.necks)] : [];
   // fade the pieces while a problem overlay is on, so the highlights stand out
   const dim =
     (knobs && ((showFailed && noKnob > 0) || (showLock && lockPieces.length > 0) || shortCuts.length > 0 || thin.length > 0)) || (showClash && clash.length > 0);
@@ -442,7 +444,7 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
   const hb = hover >= 0 && d.pieces[hover] ? bboxOf([d.pieces[hover].shape]) : null;
   // the hovered piece's narrowest neck, shown with the connectors (steps 3 and 5)
   const hn = knobs && hb ? r.necks[hover] : null;
-  const neckColor = (n: number) => (showThinNecks.value && n < thinNeckMin.value ? THIN_NECK : NECK);
+  const neckColor = (n: number) => (step3 && showThinNecks.value && n < thinNeckMin.value ? THIN_NECK : NECK);
   const fs = d.frame.cover.w / 60;
   return (
     <div class="viewwrap">
