@@ -24,7 +24,12 @@ function ensureFace(id: string, weight: number): string {
   const fam = `nj-${id}-${weight}`;
   if (!loaded.has(fam)) {
     loaded.add(fam);
-    const ff = new FontFace(fam, `url(https://cdn.jsdelivr.net/fontsource/fonts/${id}@latest/latin-${weight}-normal.woff2)`);
+    // unpkg is a fallback for when jsDelivr can't be reached.
+    const ff = new FontFace(
+      fam,
+      `url(https://cdn.jsdelivr.net/fontsource/fonts/${id}@latest/latin-${weight}-normal.woff2) format('woff2'), ` +
+        `url(https://unpkg.com/@fontsource/${id}/files/${id}-latin-${weight}-normal.woff2) format('woff2')`,
+    );
     ff.load()
       .then((f) => document.fonts.add(f))
       .catch(() => {});
