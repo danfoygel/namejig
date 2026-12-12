@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AcrylicScene } from './scene3d';
 import { design, hoverGap, hoverPiece, project, showDropped, showShortJoints, smallPieces, status, update, view, type View } from '../state';
 import type { Connected, Design } from '../pipeline';
+import { minKnobJoint } from '../geom/piecing/knobs';
 import type { Project } from '../model';
 import type { Pt, Shape } from '../geom/types';
 import { applyPlacement } from '../geom/nest';
@@ -314,6 +315,9 @@ export function SegmentsView() {
   const hb = hover >= 0 && seg.pieces[hover] ? bboxOf([seg.pieces[hover].shape]) : null;
   // pieces under the sidebar's small-piece threshold, when that highlight is on
   const small = [...smallPieces(seg.pieces.map((pc) => bboxOf([pc.shape])))];
+  // joints too short for any knob (the length the sidebar shows), when that highlight is on
+  const minJoint = minKnobJoint({ minNeck: project.value.piecing.minNeck, minWall: project.value.piecing.minWall, lockMargin: project.value.piecing.lockMargin });
+  const shortCuts = showShortJoints.value ? seg.joints.filter((j) => j.length < minJoint).map((j) => j.pts) : [];
   const click = (i: number) => {
     if (sel < 0 || sel === i || !seg.neighbors[sel].includes(i)) return setSel(sel === i ? -1 : i);
     const pair: [number, number] = [seg.members[sel][0], seg.members[i][0]];
@@ -357,7 +361,7 @@ export function SegmentsView() {
           onClick={click}
           sel={sel}
           near={sel >= 0 ? seg.neighbors[sel] : []}
-          dim={small.length > 0}
+          dim={small.length > 0 || shortCuts.length > 0}
         />
         {/* where pieces were merged by hand: the cuts that are gone */}
         <P shapes={seg.seams} fill="none" stroke="#fff" stroke-width="0.35" stroke-opacity="0.9" stroke-dasharray="0.8 0.8" pointer-events="none" />
@@ -368,6 +372,11 @@ export function SegmentsView() {
           </g>
         )}
         <Overlay d={d} />
+        <g pointer-events="none">
+          {shortCuts.map((c) => (
+            <JointMark pts={c} color={SHORT_JOINT} />
+          ))}
+        </g>
       </svg>
     </div>
   );
