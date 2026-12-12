@@ -38,7 +38,7 @@ export interface Run {
 
 const EPS = 0.004; // mm
 
-class SegHash {
+export class SegHash {
   cell: number;
   map = new Map<number, number[]>();
   constructor(cell: number) {

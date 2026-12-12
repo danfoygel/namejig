@@ -7,6 +7,7 @@ import type { Silhouette } from '../layout';
 import { makeSeeds, voronoiCells } from './seeds';
 import { extractJoints, type Adjacency, type Joint } from './joints';
 import { buildCut, CutContext, drawCut, knobReject, minKnobJoint, type Knob, type KnobLimits } from './knobs';
+import { alignCuts } from './align';
 import { around, fixSlivers, joinPair, sliverLimits, straightenJoints, wrapsNew } from './slivers';
 import { invariantBound, makeSig, proveChiral, provePair, type Sig } from '../proof';
 
@@ -250,8 +251,12 @@ export function segment(sil: Silhouette, p: Project): Segmentation {
     if (adj && !moved) break;
     adj = repair(ps, sil, p, stuck);
   }
+  // cut ends onto nearby corners, crossing cuts apart, square cuts on rectangular pieces tilted (a
+  // grid is all crossings and rectangles by design, so it only gets the first)
+  const grid = p.piecing.algorithm === 'grid';
+  const aligned = alignCuts(raw, sil, { size: p.piecing.pieceSize, lim, mayJoin: join, junctions: !grid, tilt: !grid });
   // the tiny-piece merge bends the cuts round the pieces it joins
-  if (straighten()) adj = extractJoints(raw, sil.shapes, sil.voids, sil.walls);
+  if (straighten() || aligned) adj = extractJoints(raw, sil.shapes, sil.voids, sil.walls);
   return { raw, name, unit, adj: adj! };
 }
 
