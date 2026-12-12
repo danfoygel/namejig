@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AcrylicScene } from './scene3d';
-import { design, hoverGap, hoverPiece, project, showDropped, status, update, view, type View } from '../state';
+import { design, hoverGap, hoverPiece, project, showDropped, showShortJoints, status, update, view, type View } from '../state';
 import type { Connected, Design } from '../pipeline';
 import type { Project } from '../model';
 import type { Pt, Shape } from '../geom/types';
@@ -384,8 +384,10 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
   const knobs = mode !== 'colours';
   const colours = mode !== 'connectors' && !!d.minColors;
   const clash = colours ? [...new Set(d.colorConflicts.flat())] : [];
+  // joints too short for any knob (the length the sidebar shows), when that highlight is on
+  const shortCuts = knobs && showShortJoints.value ? r.shortCuts : [];
   // fade the pieces while a problem overlay is on, so the highlights stand out
-  const dim = (knobs && ((showFailed && noKnob > 0) || (showLock && lockPieces.length > 0))) || (showClash && clash.length > 0);
+  const dim = (knobs && ((showFailed && noKnob > 0) || (showLock && lockPieces.length > 0) || shortCuts.length > 0)) || (showClash && clash.length > 0);
   const palette = p.materials.stock.filter((s) => s.forPieces).map((s) => s.id);
   const cycle = (i: number) => {
     const cur = d.pieces[i].color;
@@ -500,6 +502,9 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
               </>
             ))}
           {knobs && showFailed && r.failedCuts.map((c) => <JointMark pts={c} color={FAILED} />)}
+          {shortCuts.map((c) => (
+            <JointMark pts={c} color={SHORT_JOINT} />
+          ))}
         </g>
       </svg>
     </div>
@@ -507,6 +512,7 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
 }
 
 const FAILED = '#d0108a';
+export const SHORT_JOINT = '#00897b';
 const SELECT = '#1f5fd6';
 const LOCK = '#f07800';
 const CLASH = '#e0004d';

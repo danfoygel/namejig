@@ -1,9 +1,11 @@
-import { design, designBasis, goStep, project, shownBasis, status, trial, tryAgain, update } from '../state';
+import { design, designBasis, goStep, project, showShortJoints, shownBasis, status, trial, tryAgain, update } from '../state';
 import { layoutScore, pieceBasis } from '../layouts';
 import { coloured, connected, type Coloured, type Connected } from '../pipeline';
+import { minKnobJoint } from '../geom/piecing/knobs';
 import { Len, Num, Section, Select, Slider, fmtLen } from './controls';
 import { FontPicker } from './FontPicker';
 import { Thumb } from './svg';
+import { SHORT_JOINT } from './Views';
 import { PieceScatter } from './PieceScatter';
 import { editCounts } from './LetterEditor';
 import type { Algorithm, Arrangement, SizingMode, Step, Stock } from '../model';
@@ -398,11 +400,37 @@ function ConnectorsStep() {
         {t.message && t.basis === pieceBasis(p) && <div class="muted small">{t.message}</div>}
         <Num label="Min wall" unit="mm" value={p.piecing.minWall} step={0.1} min={1} onChange={(v) => update((q) => void (q.piecing.minWall = v))} title="Minimum acrylic between a knob and any other edge" />
         <Num label="Lock margin" unit="mm" value={p.piecing.lockMargin} step={0.1} min={0.4} onChange={(v) => update((q) => void (q.piecing.lockMargin = v))} title="How much wider a knob's head must be than its neck, so it can't pull out of its socket" />
+        <ShortJoints />
         <Num label="False-fit τ" unit="mm" value={p.proof.tau} step={0.05} min={0.2} onChange={(v) => update((q) => void (q.proof.tau = v))} title="Every cut between two pieces must differ from every other cut, and from its own mirror image, by more than this (Hausdorff, any rotation/flip)" />
         <div class="muted small">
           Min neck {p.piecing.minNeck} mm is set in step 1 (it also sets the welds). Too many joints without a knob? Larger pieces (step 2), a lower τ or a bolder font leave more room.
         </div>
       </Section>
+    </>
+  );
+}
+
+/** Joints shorter than this cannot take a knob (it follows min neck, min wall and lock margin). */
+function knobJointLen(p: { piecing: { minNeck: number; minWall: number; lockMargin: number } }): number {
+  const { minNeck, minWall, lockMargin } = p.piecing;
+  return minKnobJoint({ minNeck, minWall, lockMargin });
+}
+
+/** The shortest joint that can take a knob, and a toggle that highlights the joints shorter than it. */
+function ShortJoints() {
+  const p = project.value;
+  const d = design.value;
+  const min = knobJointLen(p);
+  const short = connected(d) && d.stage >= 3 ? d.pieceResult.shortCuts.length : null;
+  return (
+    <>
+      <div class="muted small" title="The widest regular tab at the smallest size the min neck and lock margin allow, plus min wall of acrylic either side. Shorter joints get a plain edge with no knob.">
+        Shortest joint that can take a knob: <b>{min.toFixed(1)} mm</b>
+      </div>
+      <label class="field check" title={`Highlight in the view every joint between two pieces shorter than ${min.toFixed(1)} mm`}>
+        <input type="checkbox" checked={showShortJoints.value} onChange={() => (showShortJoints.value = !showShortJoints.value)} />
+        <i class="swatch" style={{ background: SHORT_JOINT }} /> Highlight shorter joints{short !== null ? ` (${short})` : ''}
+      </label>
     </>
   );
 }
