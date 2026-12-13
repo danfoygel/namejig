@@ -8,7 +8,7 @@ import { Thumb } from './svg';
 import { SHORT_JOINT, THIN_NECK } from './Views';
 import { PieceScatter } from './PieceScatter';
 import { editCounts } from './LetterEditor';
-import { borderStock, laidOutNames, nameColors, type Algorithm, type Arrangement, type Project, type SizingMode, type Step, type Stock } from '../model';
+import { borderStock, laidOutNames, nameChoices, nameColors, namePick, type Algorithm, type Arrangement, type Project, type SizingMode, type Step, type Stock } from '../model';
 
 const IN = 25.4;
 const ALG_LABEL: Record<string, string> = { stroke: 'Stroke-following', letter: 'Per letter', voronoi: 'Voronoi', grid: 'Grid' };
@@ -98,6 +98,7 @@ function NamesStep() {
                   update((q) => {
                     q.names.splice(i, 1);
                     q.colors.off.splice(i, 1);
+                    q.colors.pick.splice(i, 1);
                     // letter edits name their name by index: follow the names that move up
                     q.letterEdits = q.letterEdits.filter((e) => e.name !== i).map((e) => (e.name > i ? { ...e, name: e.name - 1 } : e));
                   })
@@ -421,12 +422,18 @@ function ColoursStep() {
     }
   const tinted = p.materials.stock.map((s, i) => ({ s, i })).filter(({ s }) => !s.clear);
   const multi = names.length > 1;
+  // single colour mode: the colour each name wears (its pick, else the one it was dealt), by layout index
+  const single = p.singleColor;
+  const wears = names.map((n, k) => namePick(p, n) || (ok ? (d.pieces.find((pc) => pc.name === k && !pc.border)?.color ?? '') : ''));
+  const picked = single && names.some((n) => namePick(p, n));
   return (
     <>
       <Section title="Colours on offer" open>
         <div class="muted small">
-          Each colour is a sheet of tinted acrylic. Untick a colour to leave it out{multi ? ' of that name' : ''}; sheet sizes and thickness are set in step 5.
-          {p.singleColor && ` Single colour mode: each name is all one colour, picked from the ones ticked for it${multi ? ', different from the other names where possible' : ''}.`}
+          Each colour is a sheet of tinted acrylic; sheet sizes and thickness are set in step 5.
+          {single
+            ? ` Single colour mode: each name is all one colour. Pick ${multi ? 'one for each name' : 'its colour'}, or leave it to Re-colour${multi ? ', which keeps the names apart where it can' : ''}.`
+            : ` Untick a colour to leave it out${multi ? ' of that name' : ''}.`}
         </div>
         <table class="palette">
           {multi && (
@@ -443,12 +450,33 @@ function ColoursStep() {
           )}
           <tbody>
             {tinted.map(({ s, i }) => (
-              <tr class={s.forPieces ? '' : 'off'}>
+              <tr class={(single && wears.some(Boolean) ? wears.includes(s.id) : s.forPieces) ? '' : 'off'}>
                 {names.map((n, k) => {
                   // the border's colour is its own: the names don't wear it (unless they have no other)
-                  const forBorder = s.forPieces && !nameColors(p, n).includes(s.id) && p.border.on && s.id === borderStock(p);
-                  const on = s.forPieces && !forBorder && !p.colors.off[n]?.includes(s.id);
+                  const forBorder = s.forPieces && !nameChoices(p, n).includes(s.id) && p.border.on && s.id === borderStock(p);
                   const label = p.names[n].text.trim();
+                  if (single) {
+                    const on = wears[k] === s.id;
+                    return (
+                      <td class="check">
+                        <input
+                          type="radio"
+                          name={`wear-${n}`}
+                          title={forBorder ? `${s.name} is the L4 border's colour, so the names don't use it` : `Make ${label || 'this name'} ${s.name}`}
+                          checked={on}
+                          disabled={forBorder}
+                          onChange={() =>
+                            update((q) => {
+                              q.colors.pick = q.names.map((_, j) => q.colors.pick[j] ?? '');
+                              q.colors.pick[n] = s.id;
+                              q.materials.stock[i].forPieces = true;
+                            })
+                          }
+                        />
+                      </td>
+                    );
+                  }
+                  const on = s.forPieces && !forBorder && !p.colors.off[n]?.includes(s.id);
                   return (
                     <td class="check">
                       <input
@@ -502,18 +530,27 @@ function ColoursStep() {
               update((q) => {
                 q.colors.seed = 1 + Math.floor(Math.random() * 99999);
                 q.colors.overrides = {};
+                if (q.singleColor) q.colors.pick = [];
               })
             }
           >
             🎲 Re-colour
           </button>
-          <button disabled={!Object.keys(p.colors.overrides).length} onClick={() => update((q) => void (q.colors.overrides = {}))}>
+          <button
+            disabled={!Object.keys(p.colors.overrides).length && !picked}
+            onClick={() =>
+              update((q) => {
+                q.colors.overrides = {};
+                if (q.singleColor) q.colors.pick = [];
+              })
+            }
+          >
             Clear my changes
           </button>
         </div>
         <div class="muted small">
           {p.singleColor
-            ? 'Re-colour deals the colours out to the names again (dropping your changes). Click a piece in the view to cycle its whole name through the colours no other name is using; nothing else changes.'
+            ? 'Re-colour deals the colours out to the names again (dropping your picks). Pick a name’s colour above, or click a piece in the view to cycle its whole name through the colours no other name is using; nothing else changes.'
             : 'Re-colour deals all the colours out again (dropping your changes) so no two touching pieces match. Click a piece in the view to cycle it through the colours its neighbours aren’t using; nothing else changes.'}
         </div>
       </Section>
