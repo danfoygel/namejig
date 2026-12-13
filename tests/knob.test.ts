@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { rect, segDist2 } from '../src/geom/clip';
 import type { Pt } from '../src/geom/types';
 import { extractJoints } from '../src/geom/piecing/joints';
-import { buildCut, classicEdge, CutContext, drawCut, knobWidths, type CutParams } from '../src/geom/piecing/knobs';
+import { buildCut, classicEdge, CutContext, drawCut, knobWidths, minKnobJoint, type CutParams } from '../src/geom/piecing/knobs';
 import { makeSig, provePair, proveChiral } from '../src/geom/proof';
 import { Rng } from '../src/geom/rng';
 
@@ -75,6 +75,31 @@ describe('curved cuts', () => {
         expect(w.neck).toBeGreaterThanOrEqual(LIM.minNeck - 0.05);
         expect(w.head - w.neck).toBeGreaterThan(LIM.lockMargin);
       }
+  });
+});
+
+describe('shortest joint that takes a knob', () => {
+  it('has no fixed floor: small limits allow knobs on joints under 8 mm, and they can be built', () => {
+    const lim = { minNeck: 1.5, minWall: 1, lockMargin: 0.6 };
+    const L = minKnobJoint(lim);
+    expect(L).toBeLessThan(8);
+    expect(L).toBeGreaterThan(2 * lim.minWall + lim.minNeck + lim.lockMargin);
+    // it still grows with every limit
+    expect(minKnobJoint({ ...lim, minNeck: 2 })).toBeGreaterThan(L);
+    expect(minKnobJoint({ ...lim, minWall: 1.5 })).toBeGreaterThan(L);
+    expect(minKnobJoint({ ...lim, lockMargin: 2 })).toBeGreaterThan(L);
+    // a joint a little longer than it takes knobs that meet the limits
+    const len = 1.1 * L;
+    const pieces = [rect(0, 0, 30, len), rect(30, 0, 30, len)];
+    const adj = extractJoints(pieces, [rect(0, 0, 60, len)]);
+    const ctx = new CutContext(adj, pieces, lim);
+    const rng = new Rng(2);
+    let ok = 0;
+    for (let t = 0; t < 80; t++) {
+      const cut = buildCut(adj.joints[0], drawCut(rng, lim, len, true, Math.min(1, t / 40)), ctx);
+      if (cut?.knob) ok++;
+    }
+    expect(ok).toBeGreaterThan(0);
   });
 });
 
