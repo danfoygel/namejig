@@ -328,6 +328,14 @@ describe('layouts', () => {
     const e = structuredClone(a);
     e.font.id = 'other';
     expect(stepBasis(e, 1)).not.toBe(stepBasis(a, 1));
+    // the knobs' min neck is step 3's, step 1's min neck sets the welds
+    const k = structuredClone(a);
+    k.piecing.knobNeck = 2.5;
+    expect(stepBasis(k, 2)).toBe(stepBasis(a, 2));
+    expect(stepBasis(k, 3)).not.toBe(stepBasis(a, 3));
+    const n = structuredClone(a);
+    n.piecing.minNeck = 2.5;
+    expect(stepBasis(n, 1)).not.toBe(stepBasis(a, 1));
     // where the user is, and frame settings, are no step's decision
     e.ui.step = 3;
     e.frame.tongue.count = 4;

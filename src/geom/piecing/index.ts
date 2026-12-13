@@ -320,7 +320,7 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   const t0 = performance.now();
   const errors: string[] = [];
   const warnings: string[] = [];
-  const lim: KnobLimits = { minNeck: p.piecing.minNeck, minWall: p.piecing.minWall, lockMargin: p.piecing.lockMargin };
+  const lim: KnobLimits = { minNeck: p.piecing.knobNeck, minWall: p.piecing.minWall, lockMargin: p.piecing.lockMargin };
   const minJoint = minJointLen(lim);
   const softJoint = minJoint * SOFT_JOINT_FACTOR;
   progress('Placing knobs', 0.02);

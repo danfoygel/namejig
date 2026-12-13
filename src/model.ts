@@ -101,6 +101,8 @@ export interface Project {
   };
   /**
    * splitWords: lay out pieces for each word on its own, so no piece crosses from one word into another.
+   * minNeck: narrowest acrylic in step 1 (mm): sets the welds between letters and the sliver checks.
+   * knobNeck: narrowest a knob's neck may be (mm); a project saved before it existed takes its minNeck.
    * lockMargin: how much wider a knob's head must be than its neck (mm), so it can't pull out.
    * layout: which connector attempt to build on the step-2 pieces (0 = the first); "Try again" steps it.
    * pieceSize: target piece size for the whole design (mm, approx. square-root of piece area).
@@ -114,6 +116,7 @@ export interface Project {
     seed: number;
     pieceSize: number;
     minNeck: number;
+    knobNeck: number;
     minWall: number;
     lockMargin: number;
     splitWords: boolean;
@@ -180,7 +183,7 @@ export function defaultProject(): Project {
       holes: { dia: 0.16 * IN, insetX: 0.3 * IN, insetY: 0.3 * IN },
       minWeb: 3,
     },
-    piecing: { algorithm: 'stroke', seed: 1, pieceSize: 0.9 * IN, minNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, crossNames: true, layout: 0, merges: [], mergeKey: '' },
+    piecing: { algorithm: 'stroke', seed: 1, pieceSize: 0.9 * IN, minNeck: 3, knobNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, crossNames: true, layout: 0, merges: [], mergeKey: '' },
     proof: { tau: 0.5 },
     border: { on: false, width: 1 * IN, pieceSize: 0.9 * IN, color: '' },
     fit: { kerf: 0.2, pieceGap: 0.1, pocketGap: 0.1, slideGap: 0.4 },
@@ -267,6 +270,8 @@ export function migrate(p: Partial<Project>): Project {
     });
     p = { ...p, colors: { ...p.colors, pick } };
   }
+  // Knobs used to share step 1's min neck; a project saved then keeps that value for its knobs.
+  if (p.piecing && p.piecing.knobNeck === undefined && typeof p.piecing.minNeck === 'number') p = { ...p, piecing: { ...p.piecing, knobNeck: p.piecing.minNeck } };
   const merge = (a: any, b: any): any => {
     if (Array.isArray(a) || typeof a !== 'object' || a === null) return b === undefined ? a : b;
     const o: any = { ...a };

@@ -194,7 +194,7 @@ function NamesStep() {
           step={0.1}
           min={1.5}
           onChange={(v) => update((q) => void (q.piecing.minNeck = v))}
-          title="Narrowest allowed acrylic: how wide the welds between letters must be, and later the necks of the knobs"
+          title="Narrowest allowed acrylic: how wide the welds between letters must be (the knobs have their own min neck)"
         />
         <LetterEditsNote />
       </Section>
@@ -294,7 +294,7 @@ function PiecesStep() {
       </Section>
       <BorderControls />
       <Section title="Joints & knobs" open>
-        <div class="muted small">Knobs go on in step 3. With min neck (step 1), these set how long a joint must be to take one.</div>
+        <div class="muted small">Knobs go on in step 3. These set how big a knob must be, and so how long a joint must be to take one.</div>
         <KnobLimits />
         <ShortJoints step={2} />
       </Section>
@@ -599,24 +599,25 @@ function ConnectorsStep() {
         <ThinNecks />
         <Num label="False-fit τ" unit="mm" value={p.proof.tau} step={0.05} min={0.2} onChange={(v) => update((q) => void (q.proof.tau = v))} title="Every cut between two pieces must differ from every other cut, and from its own mirror image, by more than this (Hausdorff, any rotation/flip)" />
         <div class="muted small">
-          Min neck {p.piecing.minNeck} mm is set in step 1 (it also sets the welds). Too many joints without a knob? Larger pieces (step 2), a lower τ or a bolder font leave more room.
+          Too many joints without a knob? A smaller min neck, min wall or lock margin, larger pieces (step 2), a lower τ or a bolder font leave more room.
         </div>
       </Section>
     </>
   );
 }
 
-/** Joints shorter than this cannot take a knob (it follows min neck, min wall and lock margin). */
-function knobJointLen(p: { piecing: { minNeck: number; minWall: number; lockMargin: number } }): number {
-  const { minNeck, minWall, lockMargin } = p.piecing;
-  return minKnobJoint({ minNeck, minWall, lockMargin });
+/** Joints shorter than this cannot take a knob (it follows the knobs' min neck, min wall and lock margin). */
+function knobJointLen(p: { piecing: { knobNeck: number; minWall: number; lockMargin: number } }): number {
+  const { knobNeck, minWall, lockMargin } = p.piecing;
+  return minKnobJoint({ minNeck: knobNeck, minWall, lockMargin });
 }
 
-/** Min wall and lock margin: with min neck (step 1), they set how big a knob must be. */
+/** The knobs' min neck, min wall and lock margin: together they set how big a knob must be. */
 function KnobLimits() {
   const p = project.value;
   return (
     <>
+      <Num label="Min neck" unit="mm" value={p.piecing.knobNeck} step={0.1} min={1.5} onChange={(v) => update((q) => void (q.piecing.knobNeck = v))} title="Narrowest a knob's neck may be (step 1's min neck sets the welds between letters)" />
       <Num label="Min wall" unit="mm" value={p.piecing.minWall} step={0.1} min={1} onChange={(v) => update((q) => void (q.piecing.minWall = v))} title="Minimum acrylic between a knob and any other edge" />
       <Num label="Lock margin" unit="mm" value={p.piecing.lockMargin} step={0.1} min={0.4} onChange={(v) => update((q) => void (q.piecing.lockMargin = v))} title="How much wider a knob's head must be than its neck, so it can't pull out of its socket" />
     </>
@@ -635,7 +636,7 @@ function ShortJoints({ step }: { step: 2 | 3 }) {
     step === 2 ? (d?.seg ? d.seg.joints.filter((j) => j.length < min).length : null) : connected(d) && d.stage >= 3 ? d.pieceResult.shortCuts.length : null;
   return (
     <>
-      <div class="muted small" title="The widest regular tab at the smallest size the min neck and lock margin allow, plus min wall of acrylic either side. Shorter joints get a plain edge with no knob.">
+      <div class="muted small" title="The widest regular tab at the smallest size the knobs' min neck and lock margin allow, plus min wall of acrylic either side. Shorter joints get a plain edge with no knob.">
         Shortest joint that can take a knob: <b>{min.toFixed(1)} mm</b>
       </div>
       <label class="field check" title={`Highlight in the view every joint between two pieces shorter than ${min.toFixed(1)} mm (hover one for its length)`}>

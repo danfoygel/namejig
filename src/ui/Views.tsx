@@ -340,7 +340,7 @@ export function SegmentsView() {
   // pieces under the sidebar's small-piece threshold, when that highlight is on
   const small = [...smallPieces(seg.pieces.map((pc) => bboxOf([pc.shape])))];
   // joints too short for any knob (the length the sidebar shows), when that highlight is on
-  const minJoint = minKnobJoint({ minNeck: project.value.piecing.minNeck, minWall: project.value.piecing.minWall, lockMargin: project.value.piecing.lockMargin });
+  const minJoint = minKnobJoint({ minNeck: project.value.piecing.knobNeck, minWall: project.value.piecing.minWall, lockMargin: project.value.piecing.lockMargin });
   const shortCuts = showShortJoints.value ? seg.joints.filter((j) => j.length < minJoint).map((j) => j.pts) : [];
   // pieces the selected one may merge with: its neighbours (of its own name, in single colour mode)
   const sameName = (a: number, b: number) => !project.value.singleColor || seg.pieces[a].name === seg.pieces[b].name;
