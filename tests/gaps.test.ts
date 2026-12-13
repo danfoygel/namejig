@@ -50,7 +50,10 @@ describe('gaps between letters', () => {
     const p = defaultProject();
     const l2 = buildL2(p, 100, 60, sil, glyphs);
     expect(l2.gaps.every((g) => g.inPocket)).toBe(true);
-    // on their own adhesive-backed sheet by default; cut in place when they share L2's stock
+    // L2 and the gap parts share the adhesive sheet by default, so they are cut in place; nested on
+    // their own when they are cut from another sheet
+    expect(p.materials.assign.gap).toBe(p.materials.assign.L2);
+    p.materials.assign.gap = 'clear';
     const own = buildFrame(p, 100, 60, sil, [], l2).parts;
     for (const x of own.filter((x) => x.role === 'gap')) expect(x.within).toBeUndefined();
     p.materials.assign.gap = p.materials.assign.L2;

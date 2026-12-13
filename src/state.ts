@@ -1,5 +1,5 @@
 import { signal, effect, batch } from '@preact/signals';
-import { defaultProject, migrate, type Project, type Step } from './model';
+import { defaultProject, migrate, syncAdhesiveSheets, type Project, type Step } from './model';
 
 export { migrate };
 import { connected, type Design } from './pipeline';
@@ -63,6 +63,7 @@ export function update(f: (p: Project) => void) {
   const prev = project.value;
   const next: Project = structuredClone(prev);
   f(next);
+  syncAdhesiveSheets(next);
   // A change to anything the pieces depend on starts again from the first connector attempt.
   if (next.piecing.layout && next.piecing.layout === prev.piecing.layout && pieceBasis(next) !== pieceBasis(prev)) next.piecing.layout = 0;
   // A change to what step k decides takes the user back to step k: the later steps must be walked again.

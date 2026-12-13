@@ -1,5 +1,5 @@
 // End-to-end design pipeline (pure apart from font fetching). Runs in a Web Worker; also used by tests.
-import { borderStock, laidOutNames, layoutEdits, nameColors, type Arrangement, type Project, type Step } from './model';
+import { adhesiveFor, borderStock, laidOutNames, layoutEdits, nameColors, type Arrangement, type Project, type Step } from './model';
 import type { Pt, Shape } from './geom/types';
 import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/text';
 import { arrange, NOMINAL_EM, reshapeLetters, sizeAndPlace, type Silhouette } from './geom/layout';
@@ -594,7 +594,13 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     const byStock = new Map<string, Part[]>();
     for (const part of parts) {
       if (part.within) continue; // cut in place inside another part
-      const sid = part.role === 'piece' ? colors[part.piece!] : a[part.role as keyof typeof a];
+      // the L4 border is glued to the cover: cut from the adhesive version of its sheet, when there is one
+      const sid =
+        part.role === 'piece'
+          ? part.piece! >= nP
+            ? (adhesiveFor(p, colors[part.piece!])?.id ?? colors[part.piece!])
+            : colors[part.piece!]
+          : a[part.role as keyof typeof a];
       if (!sid) continue;
       if (!byStock.has(sid)) byStock.set(sid, []);
       byStock.get(sid)!.push(part);

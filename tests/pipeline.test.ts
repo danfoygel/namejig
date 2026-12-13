@@ -171,10 +171,28 @@ describe('pipeline', () => {
     expect(other.seg!.key).not.toBe(seg.key);
   });
 
-  it('puts every gap part on the cut list, on the clear-with-adhesive sheet', async () => {
+  it('cuts every glued-on clear part from the clear-with-adhesive sheet, the gap parts in L2\'s pocket', async () => {
     const p = defaultProject();
     p.names = [{ text: 'Peggy Lee' }];
-    expect(p.materials.assign.gap).toBe('clear-adhesive');
+    const d = await computeDesign(p, () => {});
+    const on = (sid: string) => (d.nests.find((n) => n.stockId === sid)?.result.placements.map((pl) => pl.id) ?? []).sort();
+    // L2 (stuck to L1) and the 3b and 3c strips (stuck to L3 and to 3b) on the adhesive sheet; L1 and L3 plain
+    expect(on('clear-adhesive')).toEqual(['L2', 's3b-left', 's3b-right', 's3b-top', 's3c-left', 's3c-right', 's3c-top', ...d.gaps.flatMap((g, i) => (g.inPocket ? [] : [`G${i + 1}`]))].sort());
+    expect(on('clear')).toEqual(['L1', 'L3']);
+    // the gap parts, counters included, come out of L2's own pocket scrap on that sheet
+    expect(d.gaps.filter((g) => g.inLetter).length).toBeGreaterThan(0);
+    const inner = d.partIndex.L2.inner!;
+    d.gaps.forEach((g, i) => {
+      if (!g.inPocket) return;
+      expect(d.partIndex[`G${i + 1}`].within).toBe('L2');
+      expect(inner.gaps).toContainEqual(g.shape);
+    });
+  });
+
+  it('puts every gap part on its own sheet when it is not L2\'s', async () => {
+    const p = defaultProject();
+    p.names = [{ text: 'Peggy Lee' }];
+    for (const r of ['L2', 's3b', 's3c'] as const) p.materials.assign[r] = 'clear';
     const d = await computeDesign(p, () => {});
     expect(d.gaps.length).toBeGreaterThan(0);
     // the counters are gap parts too ('Peggy Lee' has e, g, P counters)
@@ -194,7 +212,7 @@ describe('pipeline', () => {
   it("cuts the gap parts in place from L2's pocket scrap when they share L2's stock", async () => {
     const p = defaultProject();
     p.names = [{ text: 'Peggy Lee' }];
-    p.materials.assign.gap = p.materials.assign.L2;
+    for (const r of ['L2', 's3b', 's3c', 'gap'] as const) p.materials.assign[r] = 'clear';
     const d = await computeDesign(p, () => {});
     const gapIds = d.gaps.map((_, i) => `G${i + 1}`);
     const l2 = d.nests.find((n) => n.stockId === p.materials.assign.L2)!;
