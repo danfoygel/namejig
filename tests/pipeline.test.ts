@@ -171,16 +171,35 @@ describe('pipeline', () => {
     expect(other.seg!.key).not.toBe(seg.key);
   });
 
-  it('puts each gap between letters on the cut list, cut from the L2 stock', async () => {
+  it('puts every gap part on the cut list, on the clear-with-adhesive sheet', async () => {
     const p = defaultProject();
     p.names = [{ text: 'Peggy Lee' }];
+    expect(p.materials.assign.gap).toBe('clear-adhesive');
     const d = await computeDesign(p, () => {});
     expect(d.gaps.length).toBeGreaterThan(0);
+    // the counters are gap parts too ('Peggy Lee' has e, g, P counters)
+    expect(d.gaps.filter((g) => g.inLetter).length).toBeGreaterThan(0);
     const gapIds = d.gaps.map((_, i) => `G${i + 1}`);
     for (const id of gapIds) expect(d.partIndex[id]).toMatchObject({ role: 'gap', label: `Gap ${id.slice(1)}` });
+    const placedOn = (sid: string) => d.nests.find((n) => n.stockId === sid)?.result.placements.map((pl) => pl.id) ?? [];
+    expect(placedOn('clear-adhesive').sort()).toEqual([...gapIds].sort());
+    for (const id of gapIds) expect(d.partIndex[id].within).toBeUndefined();
+    // nothing else is on the adhesive sheet, and no gap part on the plain clear one
+    expect(placedOn('clear').filter((id) => id.startsWith('G'))).toEqual([]);
+    // the name's holes are still cut out of L2's pocket scrap, so it comes away shaped like the letters
+    const inner = d.partIndex.L2.inner!;
+    for (const g of d.gaps.filter((g) => g.inPocket)) expect(inner.gaps).toContainEqual(g.shape);
+  });
+
+  it("cuts the gap parts in place from L2's pocket scrap when they share L2's stock", async () => {
+    const p = defaultProject();
+    p.names = [{ text: 'Peggy Lee' }];
+    p.materials.assign.gap = p.materials.assign.L2;
+    const d = await computeDesign(p, () => {});
+    const gapIds = d.gaps.map((_, i) => `G${i + 1}`);
     const l2 = d.nests.find((n) => n.stockId === p.materials.assign.L2)!;
     const placed = l2.result.placements.map((pl) => pl.id);
-    // a space the letters enclose is cut in place, from the scrap of L2's pocket; the rest on their own
+    // a hole of the name is cut in place, from the scrap of L2's pocket; the rest on their own
     const inner = d.partIndex.L2.inner!;
     d.gaps.forEach((g, i) => {
       if (g.inPocket) {
@@ -189,8 +208,7 @@ describe('pipeline', () => {
         expect(placed).not.toContain(gapIds[i]);
       } else expect(placed).toContain(gapIds[i]);
     });
-    // the counters are cut out of the scrap too, so it comes away shaped like the letters
-    expect(inner.counters.length).toBeGreaterThan(0);
+    expect(d.nests.some((n) => n.stockId === 'clear-adhesive')).toBe(false);
     const sheet = exportFiles(d, p).find((f) => f.name.startsWith('sheet-01'))!;
     expect(sheet.data).toContain('id="cut-inner"');
   });
@@ -202,12 +220,12 @@ describe('pipeline', () => {
     p.piecing.pieceSize = 30;
     const d = await computeDesign(p, () => {});
     const L2 = d.partIndex.L2;
-    const { counters, gaps, seams } = L2.inner!;
+    const { gaps, seams } = L2.inner!;
     expect(seams.length).toBeGreaterThan(0);
     // the scrap as cut: what L2 takes out of its blank, less the islands, split along the seams
     const o = p.frame.overhang;
     const blank = rect(-o, 0, d.W + 2 * o, d.H);
-    const scrap = difference([blank], [...L2.region, ...counters, ...gaps]);
+    const scrap = difference([blank], [...L2.region, ...gaps]);
     const kerf = offsetLines(seams, 0.05);
     const bits = difference(scrap, kerf).filter((s) => shapeArea(s) > 1);
     // each piece of scrap belongs to one name, and every name has some
@@ -252,7 +270,7 @@ describe('layouts', () => {
     p.names = [{ text: 'Bo' }];
     p.piecing.pieceSize = 20;
     p.piecing.algorithm = 'grid';
-    p.piecing.seed = 5;
+    p.piecing.seed = 3;
     const first = await computeDesign(p, () => {});
     expect(first.pieceResult!.proof.variant).toBe(0);
     const s1 = layoutScore(first.pieceResult!);

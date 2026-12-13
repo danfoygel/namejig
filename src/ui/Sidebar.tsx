@@ -766,9 +766,9 @@ function FrameStep() {
           + Sheet
         </button>
         <div class="label">Clear parts cut from</div>
-        {(['L1', 'L2', 'L3', 's3b', 's3c'] as const).map((r) => (
+        {(['L1', 'L2', 'L3', 's3b', 's3c', 'gap'] as const).map((r) => (
           <Select
-            label={{ L1: 'L1 backing', L2: 'L2 frame', L3: 'L3 cover', s3b: '3b strips', s3c: '3c strips' }[r]}
+            label={{ L1: 'L1 backing', L2: 'L2 frame', L3: 'L3 cover', s3b: '3b strips', s3c: '3c strips', gap: 'Gap parts' }[r]}
             value={p.materials.assign[r]}
             options={p.materials.stock.map((s) => ({ value: s.id, label: `${s.name} (${s.thickness} mm)` }))}
             onChange={(v) => update((q) => void (q.materials.assign[r] = v))}

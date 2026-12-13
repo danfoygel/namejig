@@ -1,7 +1,8 @@
 // Lock rule: can any piece move in the plane? (SPEC §3, "Lock rule")
 //
-// The pieces fill the pocket except for the counters, which are open voids, so a piece that can
-// move at all can only move into a counter. This is checked as rigid-body mobility to first order:
+// The pieces fill the pocket except for its open voids ("counters" here: holes too small to cut and
+// glue in, and parts of the frame cut away at a thin neck; the name's other holes are glued-in gap
+// parts, which hold like the wall), so a piece that can move at all can only move into one. This is checked as rigid-body mobility to first order:
 // every piece gets a small in-plane velocity (slide x, slide y, turn), and every stretch of shared
 // boundary forbids the two sides from pressing into each other (pocket wall: the piece may not
 // press into the wall). The puzzle is locked when the only allowed motion is no motion at all.

@@ -24,6 +24,23 @@ describe('migrate', () => {
     expect(migrate(old).frame.tongue.inset).toBe(20);
   });
 
+  it('gives a project saved before the adhesive sheet one, as thick as its L2, for the gap parts', () => {
+    const old: any = JSON.parse(JSON.stringify(defaultProject()));
+    old.materials.stock = old.materials.stock.filter((s: any) => s.id !== 'clear-adhesive');
+    old.materials.stock[0].thickness = 2.8;
+    delete old.materials.assign.gap;
+    const p = migrate(old);
+    expect(p.materials.assign.gap).toBe('clear-adhesive');
+    const st = p.materials.stock.filter((s) => s.id === 'clear-adhesive');
+    expect(st).toHaveLength(1);
+    expect(st[0]).toMatchObject({ name: 'Clear with adhesive', clear: true, forPieces: false, thickness: 2.8 });
+    // the rest of the saved list is kept, and a saved choice is left alone
+    expect(p.materials.stock.length).toBe(old.materials.stock.length + 1);
+    const chose: any = JSON.parse(JSON.stringify(defaultProject()));
+    chose.materials.assign.gap = 'clear';
+    expect(migrate(chose).materials.assign.gap).toBe('clear');
+  });
+
   it('keeps a saved design-wide piece size', () => {
     const p = defaultProject();
     p.piecing.pieceSize = 17;

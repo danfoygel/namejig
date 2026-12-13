@@ -1,6 +1,6 @@
-// Gaps between letters: spaces of the pocket that lie between letters rather than inside one. Unlike
-// a letter's own counters and bays (left empty), these are cut from L2 stock and glued into the
-// pocket, so they hold the pieces around them like the frame does.
+// Gaps: the holes of the silhouette, both the spaces between letters and the counters inside one
+// (O, A, e…). They are cut from L2 stock and glued into the pocket, so they hold the pieces around
+// them like the frame does. (A letter's bays cut off at a thin neck stay empty: see buildL2.)
 import type { Pt, Shape } from './types';
 import { cleanShapes, difference, intersect, offset, opening, pointInShape, shapeArea, shapesBBox } from './clip';
 import { interiorPoint } from './connect';
@@ -24,6 +24,8 @@ export interface GapInfo {
    * `scrapCuts`), so it is not nested on its own. (A part of the frame cut off between letters is.)
    */
   inPocket?: boolean;
+  /** a counter: a hole inside one letter (else a space between letters) */
+  inLetter?: boolean;
 }
 
 /** Islands smaller than this (mm²) are too small to cut and glue: they stay empty. */
