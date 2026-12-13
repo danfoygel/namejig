@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultProject } from '../src/model';
 import { buildFrame, buildL2, tongueXs } from '../src/geom/frame';
-import { difference, offset, rect, shapesArea, union } from '../src/geom/clip';
+import { difference, offset, pointInShape, rect, shapesArea, union } from '../src/geom/clip';
 import { extractJoints } from '../src/geom/piecing/joints';
 import type { Shape } from '../src/geom/types';
 
@@ -42,6 +42,43 @@ describe('L2 frame', () => {
   });
 });
 
+describe('L3 cover tongues', () => {
+  const W = 120,
+    H = 60;
+  const l3 = (relief: number) => {
+    const p = defaultProject();
+    p.frame.tongue.count = 1;
+    p.frame.tongue.relief = relief;
+    const t = p.frame.tongue;
+    return { t, region: buildFrame(p, W, H, [], []).parts.find((pt) => pt.id === 'L3')!.region };
+  };
+  const solid = (region: Shape[], x: number, y: number) => region.some((s) => pointInShape({ x, y }, s));
+
+  it('ends each slot leg in a round relief hole on the bend line, outboard of the tongue', () => {
+    const { t, region } = l3(2.5);
+    const yRoot = H + t.tipGap + t.length;
+    const l = W / 2 - t.width / 2,
+      r = W / 2 + t.width / 2;
+    // the hole: past the slot's outer edge on the bend line, and below the square end the slot used to have
+    expect(solid(region, l - 2.2, yRoot)).toBe(false);
+    expect(solid(region, r + 2.2, yRoot)).toBe(false);
+    expect(solid(region, l - 1.25, yRoot + 1)).toBe(false);
+    // the tongue's root keeps its full width, and the cover below the hole is whole
+    expect(solid(region, l + 0.05, yRoot)).toBe(true);
+    expect(solid(region, r - 0.05, yRoot)).toBe(true);
+    expect(solid(region, l - 1.25, yRoot + 1.4)).toBe(true);
+  });
+
+  it('cuts square slot ends with relief off', () => {
+    const { t, region } = l3(0);
+    const yRoot = H + t.tipGap + t.length;
+    const l = W / 2 - t.width / 2;
+    expect(solid(region, l - 0.6, yRoot - 0.1)).toBe(false);
+    expect(solid(region, l - 0.6, yRoot + 0.1)).toBe(true);
+    expect(solid(region, l - 2.2, yRoot)).toBe(true);
+  });
+});
+
 describe('spring tongues', () => {
   it('sit an inset in from the sides, leaving the middle of the strip clear', () => {
     const p = defaultProject();
@@ -53,7 +90,9 @@ describe('spring tongues', () => {
     expect(W - (xs[1] + t.width / 2)).toBeCloseTo(t.inset, 6);
     // the slots in L3 are where the tongues are: the middle of the strip is uncut
     const L3 = buildFrame(p, W, 150, [], []).parts.find((q) => q.id === 'L3')!;
-    expect(L3.scores.map((l) => (l[0].x + l[1].x) / 2)).toEqual(xs);
+    const yLeg = 150 + t.tipGap + t.length / 2;
+    for (const x of xs)
+      for (const lx of [x - t.width / 2 - t.slot / 2, x + t.width / 2 + t.slot / 2]) expect(L3.region.some((s) => pointInShape({ x: lx, y: yLeg }, s))).toBe(false);
     const strip = rect(xs[0] + t.width, 150, xs[1] - xs[0] - 2 * t.width, 20);
     expect(shapesArea(difference([strip], L3.region))).toBeLessThan(1e-6);
     // more spread evenly between; one sits in the middle

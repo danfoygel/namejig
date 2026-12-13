@@ -24,8 +24,8 @@ Example numbers are from the original design (W = 10").
 1. L1+L2 (glued) slide into the cover's T-slot from the bottom until the top edges hit the 3b/3c crossbar (stop).
 2. **Spring tabs** at L3's bottom edge are heat-bent ~10° toward the back. While the cover slides on, they flex against L2's face. When the cover seats, they pass L2's bottom edge and snap behind it. Press them in by hand to release.
 3. So L3 runs past L1+L2's bottom edge by an **overrun** that lets the tabs clear L2's edge.
-4. Tabs are **U-cut tongues** inside L3 near its bottom edge, which keeps the cover's outer edge clean. The outermost tongues sit an **inset** in from the body's sides and any others spread evenly between, leaving the middle of the strip for the bottom engraving. Tab parameters: count, width, length, slot (cut) width, root margin, tip gap, inset.
-5. The **bend line** across each tongue's root is a **light score** (low-power engrave/line pass) that guides the heat-bend.
+4. Tabs are **U-cut tongues** inside L3 near its bottom edge, which keeps the cover's outer edge clean. The outermost tongues sit an **inset** in from the body's sides and any others spread evenly between, leaving the middle of the strip for the bottom engraving. Tab parameters: count, width, length, slot (cut) width, relief hole diameter, root margin, tip gap, inset.
+5. Each slot leg ends at the tongue's root in a round **relief hole** (default 2.5 mm), centred on the bend line with its inner edge flush with the tongue's side, so the root keeps its full width. A square slot end gathers the flex stress into a sharp corner where acrylic cracks; the round end spreads it. The bend line is not scored: a score is a notch right where the tongue flexes. A warning shows if the holes leave under 1.5 mm of cover below them.
 
 **Hanging.** Two holes, one at each **top corner** of the body, through **all** layers (L4 + L3 + L2 + L1). They sit below the crossbar and inboard of the L2 overhang, so they never hit the side strips. Diameter and inset are settings, and the name must stay clear of them. While it hangs, the cord pins the assembly closed.
 
@@ -121,7 +121,7 @@ An optional frame of jigsaw pieces, `b` wide (a setting), glued round the front 
 - **Proof.** Its cuts are proved unique among themselves (any rotation, translation or flip), not against the names' cuts: its colour tells its pieces apart. So the names don't use the border's colour (it is greyed out for them in step 4) unless a name has no other ticked, which is warned about. The certificate counts the border's pieces and knobs.
 - **Lock rule.** The border is glued down, so both its edges count as walls and the lock rule is about the names.
 - **Colour.** Chosen in step 4 (default: the last piece colour); clicking a border piece steps it through the tinted sheets.
-- **Glue lines.** The outline of every border piece is engraved on L3 as a 0.4 mm line, on its front face (the face up when cut) as drawn, right where each piece goes. The lines stop 1 mm short of L3's own cut edges (outline, tongue slots, holes) and of the box round each line of text. The cut-sheet view shows engraving and score lines.
+- **Glue lines.** The outline of every border piece is engraved on L3 as a 0.4 mm line, on its front face (the face up when cut) as drawn, right where each piece goes. The lines stop 1 mm short of L3's own cut edges (outline, tongue slots, holes) and of the box round each line of text. The cut-sheet view shows the engraving.
 - Warnings when the band hides part of the name or of the top engraving (the band covers the frame's margins; widen them or narrow the border). The bottom engraving is meant to be under it.
 
 ### Lock rule (no piece can move into a counter)
@@ -185,13 +185,6 @@ Parameters:
 
 Each output path is offset according to which side is kept.
 
-A **test coupon** generator produces:
-- a small pocket with pieces at several clearances;
-- a short T-slot section;
-- a sample tab.
-
-Cutting these lets me dial in the numbers.
-
 ### Units
 
 Internal math in mm (×1000 integer scale for Clipper). The UI shows inches by default, with an mm toggle.
@@ -215,13 +208,8 @@ Internal math in mm (×1000 integer scale for Clipper). The UI shows inches by d
 - SVG in real units (`width="…in"`). Operations are separated by **LightBurn palette colors**, with a configurable mapping. Defaults:
   - cut = black;
   - engrave (text, glue lines) = blue;
-  - bend-line light score = red (a low-power line pass);
   - reference-only geometry (assembly outlines) = a color set to "don't output".
 - Download all as a ZIP, plus the assembly map and project.json.
-- **Test coupon** (separate download), shelf-packed to the stock width:
-  - a miniature body + cover (L1/L2/L3/3b/3c, one tongue, holes) to check the slide and the tongue spring;
-  - four pocket frames at clearance −0.05/0/+0.05/+0.1 mm around the current setting, marked with 1–4 engraved dots (2 = current);
-  - a two-piece knob set that should drop into the right pocket.
 - Project state is saved to localStorage, with JSON export/import.
 
 ## 5. Tech
@@ -238,8 +226,7 @@ Internal math in mm (×1000 integer scale for Clipper). The UI shows inches by d
 - **Tests**: Vitest, with a bundled font fixture so no network is needed:
   - end-to-end certification for every algorithm (single and multi-name);
   - proof soundness (a moved or flipped copy is never "proved" distinct; a symmetric cut is rejected);
-  - curved-cut placement (stays inside its two pieces with walls, knobs round and locking);
-  - the coupon.
+  - curved-cut placement (stays inside its two pieces with walls, knobs round and locking).
 
 ## 6. Milestones
 
@@ -248,12 +235,12 @@ Internal math in mm (×1000 integer scale for Clipper). The UI shows inches by d
    - welded single name;
    - sizing modes;
    - materials panel (bed size, stock sheets, measured thicknesses);
-   - full layer geometry (L1/L2/L3/3b/3c, U-tongue tabs with scored bend line, holes, engraved text);
+   - full layer geometry (L1/L2/L3/3b/3c, U-tongue tabs with relief holes, holes, engraved text);
    - kerf;
    - SVG export.
 
    This is enough to cut an empty frame and test the slide/lock.
-2. **Pieces**: piecing algorithms, jigsaw tabs, lock-rule checking, validation, test coupon.
+2. **Pieces**: piecing algorithms, jigsaw tabs, lock-rule checking, validation.
 3. **Color & nesting**: coloring with click override, per-color sheet nesting, ZIP export, assembly map.
 4. **Multi-name & polish**: merged arrangements, per-name piece size, realistic preview, persistence.
 
@@ -261,7 +248,7 @@ Internal math in mm (×1000 integer scale for Clipper). The UI shows inches by d
 
 - **Empty counters** → counters stay as voids; pieces interlock so none can move into one (Lock rule, §3).
 - **Cover tabs** → U-cut tongues inside L3.
-- **Bend line** → light score.
+- **Bend line** → no score (a notch where the tongue flexes); the slots end in round relief holes instead.
 - **Sheet and bed sizes** → page inputs (materials panel, §4).
 - **Measured thicknesses** → page inputs per sheet, with fit warnings (§4).
 - **Hanging** → two holes at the top corners, through all layers.

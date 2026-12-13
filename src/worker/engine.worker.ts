@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { zipSync, strToU8 } from 'fflate';
-import { computeDesign, couponFile, exportFiles, type Design } from '../pipeline';
+import { computeDesign, exportFiles, type Design } from '../pipeline';
 import { layoutScore } from '../layouts';
 import type { Project, Step } from '../model';
 
@@ -9,7 +9,7 @@ export type WorkerIn =
   | { type: 'compute'; id: number; project: Project; stage: Step; fast?: boolean }
   /** Build the connectors without showing them, and report how good they are. */
   | { type: 'trial'; id: number; project: Project }
-  | { type: 'export'; id: number; project: Project; coupon?: boolean };
+  | { type: 'export'; id: number; project: Project };
 
 export type WorkerOut =
   | { type: 'progress'; id: number; stage: string; frac: number }
@@ -61,7 +61,7 @@ async function run(msg: WorkerIn) {
     } else if (msg.type === 'trial') {
       post({ type: 'trial', id: msg.id, score: layoutScore(design.pieceResult!), ms: performance.now() - t0 });
     } else {
-      const files = msg.coupon ? [couponFile(msg.project)] : exportFiles(design, msg.project);
+      const files = exportFiles(design, msg.project);
       const zipped = zipSync(Object.fromEntries(files.map((f) => [f.name, strToU8(f.data)])));
       post({ type: 'zip', id: msg.id, data: zipped, files: files.map((f) => f.name) }, [zipped.buffer]);
     }

@@ -4,7 +4,6 @@ import { ringArea } from './clip';
 
 export interface LayerColors {
   cut: string;
-  score: string;
   engrave: string;
   reference: string;
 }
@@ -12,7 +11,6 @@ export interface LayerColors {
 export const DEFAULT_COLORS: LayerColors = {
   cut: '#000000', // LightBurn 00
   engrave: '#0000FF', // LightBurn 01
-  score: '#FF0000', // LightBurn 02
   reference: '#00E000', // LightBurn 03 (set to "don't output")
 };
 
@@ -41,7 +39,6 @@ export interface SvgItem {
   innerRings?: Ring[];
   /** open cuts there (seams between pieces of scrap) */
   innerLines?: Pt[][];
-  score: Pt[][];
   engrave: Shape[];
   reference?: Ring[];
   label?: string;
@@ -50,7 +47,6 @@ export interface SvgItem {
 export function svgDocument(w: number, h: number, items: SvgItem[], colors: LayerColors = DEFAULT_COLORS, title = ''): string {
   const inner: string[] = [];
   const outer: string[] = [];
-  const score: string[] = [];
   const engrave: string[] = [];
   const ref: string[] = [];
   for (const it of items) {
@@ -60,7 +56,6 @@ export function svgDocument(w: number, h: number, items: SvgItem[], colors: Laye
       for (const hole of s.holes) inner.push(ringToD(hole));
       outer.push(ringToD(s.outer));
     }
-    for (const l of it.score) score.push(lineToD(l));
     if (it.engrave.length) engrave.push(shapesToD(it.engrave));
     for (const r of it.reference ?? []) ref.push(ringToD(r));
   }
@@ -73,7 +68,6 @@ export function svgDocument(w: number, h: number, items: SvgItem[], colors: Laye
   if (title) out.push(`<title>${escapeXml(title)}</title>`);
   if (engrave.length)
     out.push(`<g id="engrave"><path fill="${colors.engrave}" fill-rule="evenodd" stroke="none" d="${engrave.join('')}"/></g>`);
-  if (score.length) out.push(`<g id="score"><path fill="none" stroke="${colors.score}" stroke-width="${sw}" d="${score.join('')}"/></g>`);
   if (inner.length) out.push(`<g id="cut-inner"><path fill="none" stroke="${colors.cut}" stroke-width="${sw}" d="${inner.join('')}"/></g>`);
   if (outer.length) out.push(`<g id="cut-outer"><path fill="none" stroke="${colors.cut}" stroke-width="${sw}" d="${outer.join('')}"/></g>`);
   if (ref.length) out.push(`<g id="reference"><path fill="none" stroke="${colors.reference}" stroke-width="${sw}" d="${ref.join('')}"/></g>`);

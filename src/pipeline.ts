@@ -10,7 +10,6 @@ import { colorPieces, minColors, type MinColors } from './geom/color';
 import { nest, applyPlacement, type NestResult } from './geom/nest';
 import { difference, intersect, offset, rect, shapeArea, shapesArea, shapesBBox, transformShapes, translateShapes, union } from './geom/clip';
 import { svgDocument, type SvgItem } from './geom/svg';
-import { couponSvg } from './geom/coupon';
 import { borderGeom, insideBox, segmentBorder, type BorderGeom, type Box } from './geom/border';
 
 export const ARRANGEMENTS: Arrangement[] = ['center', 'left', 'right', 'stagger', 'cascade'];
@@ -329,7 +328,8 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   if (bottomText.length) {
     const tb = shapesBBox(bottomText);
     const t = p.frame.tongue;
-    const reach = t.width / 2 + t.slot + 1;
+    // the slot, or its relief hole where that is wider
+    const reach = t.width / 2 + Math.max(t.slot, t.relief > 0 ? Math.max(t.relief, t.slot) : 0) + 1;
     if (tongueXs(p, sil.W).some((x) => tb.minX < x + reach && tb.maxX > x - reach))
       warnings.push('The engraving runs into a spring tongue: move the tongues out (Spring tongues → Inset), or make the text smaller or shorter.');
     if (tb.minY < sil.H + 1 || tb.maxY > sil.H + coverOverrun(p) - 1) warnings.push('The engraving is taller than the strip below the body: make the text smaller, or the tongues longer.');
@@ -568,7 +568,6 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
       role: 'piece',
       piece: i,
       region: offset([s], -p.fit.pieceGap / 2),
-      scores: [],
       engrave: [],
     });
   });
@@ -583,6 +582,10 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   if (pieceTh > th(a.L2) + 0.05) warnings.push(`Piece sheets (${pieceTh} mm) are thicker than L2 (${th(a.L2)} mm): pieces stand proud.`);
   if (th(a.s3c) + 0.05 < th(a.L1)) warnings.push(`3c strips (${th(a.s3c)} mm) are thinner than L1 (${th(a.L1)} mm): the lip won't seat.`);
   for (const role of ['L1', 'L2', 'L3', 's3b', 's3c'] as const) if (!stock(a[role])) errors.push(`No stock assigned for ${role}.`);
+  const tg = p.frame.tongue;
+  const reliefR = tg.relief > 0 ? Math.max(tg.relief, tg.slot) / 2 : 0;
+  if (tg.count > 0 && reliefR + 1.5 > tg.rootMargin)
+    warnings.push(`The tongues' relief holes (${tg.relief} mm) leave under 1.5 mm of cover below them: make the root margin bigger or the holes smaller.`);
 
   // nesting per stock
   progress('Nesting parts on sheets', 0);
@@ -707,7 +710,6 @@ function placedItem(part: Part, pl: { rot: number; dx: number; dy: number }, ker
     cut: tShapes(offset(part.region, kerf / 2)),
     innerRings: islands.flatMap((s) => [s.outer, ...s.holes]),
     innerLines: (part.inner?.seams ?? []).map((l) => l.map(tf)),
-    score: part.scores.map((l) => l.map(tf)),
     engrave: tShapes(part.engrave),
     label: part.label,
   };
@@ -771,7 +773,3 @@ export function assemblyMap(d: Design, p: Project): string {
   return out.join('\n');
 }
 
-/** Test coupon: a mini frame with one tongue, plus pocket fit samples at several clearances. */
-export function couponFile(p: Project): ExportFile {
-  return { name: 'test-coupon.svg', data: couponSvg(p) };
-}

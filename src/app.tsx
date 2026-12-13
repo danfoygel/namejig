@@ -9,11 +9,11 @@ export function App() {
   const s = status.value;
   const d = design.value;
   const p = project.value;
-  const exportZip = async (coupon: boolean) => {
+  const exportZip = async () => {
     try {
-      const z = await requestZip(coupon);
+      const z = await requestZip();
       const base = (p.names.map((n) => n.text).join('-') || 'namejig').replace(/[^A-Za-z0-9-]+/g, '');
-      download(z as Uint8Array<ArrayBuffer>, coupon ? 'namejig-test-coupon.zip' : `namejig-${base}.zip`, 'application/zip');
+      download(z as Uint8Array<ArrayBuffer>, `namejig-${base}.zip`, 'application/zip');
     } catch (e) {
       alert(`Export failed: ${(e as Error).message}`);
     }
@@ -96,14 +96,11 @@ export function App() {
         >
           Reset
         </button>
-        <button onClick={() => exportZip(true)} title="Small test pieces to dial in kerf and clearances">
-          Test coupon
-        </button>
         <button
           class="primary"
           disabled={!d || s.busy || step < 5 || d.stage < 5}
           title={step < 5 ? 'Walk through the steps to step 5 (Frame & export) first' : undefined}
-          onClick={() => exportZip(false)}
+          onClick={() => exportZip()}
         >
           Export SVGs (.zip)
         </button>
