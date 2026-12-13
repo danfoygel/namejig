@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AcrylicScene } from './scene3d';
-import { design, hoverGap, hoverPiece, project, showDropped, showShortJoints, showThinNecks, smallPieces, status, thinNeckMin, thinNecks, update, view, type View } from '../state';
+import { design, hoverGap, hoverPiece, knoblessPieces, project, showDropped, showKnoblessPieces, showShortJoints, showThinNecks, smallPieces, status, thinNeckMin, thinNecks, update, view, type View } from '../state';
 import type { Connected, Design } from '../pipeline';
 import { minKnobJoint } from '../geom/piecing/knobs';
 import { borderStock, laidOutNames, nameChoices, nameColors, type Project } from '../model';
@@ -357,6 +357,8 @@ export function SegmentsView() {
   // joints too short for any knob (the length the sidebar shows), when that highlight is on
   const minJoint = minKnobJoint({ minNeck: project.value.piecing.knobNeck, minWall: project.value.piecing.minWall, lockMargin: project.value.piecing.lockMargin });
   const shortCuts = showShortJoints.value ? seg.joints.filter((j) => j.length < minJoint).map((j) => j.pts) : [];
+  // pieces none of whose joints is long enough for a knob, when that highlight is on
+  const knobless = showKnoblessPieces.value ? [...knoblessPieces(seg.joints, minJoint)] : [];
   // pieces the selected one may merge with: its neighbours (of its own name, in single colour mode)
   const sameName = (a: number, b: number) => !project.value.singleColor || seg.pieces[a].name === seg.pieces[b].name;
   const near = sel >= 0 ? seg.neighbors[sel].filter((j) => sameName(sel, j)) : [];
@@ -405,7 +407,7 @@ export function SegmentsView() {
           onClick={click}
           sel={sel}
           near={near}
-          dim={small.length > 0 || shortCuts.length > 0}
+          dim={small.length > 0 || shortCuts.length > 0 || knobless.length > 0}
         />
         {/* where pieces were merged by hand: the cuts that are gone */}
         <P shapes={seg.seams} fill="none" stroke="#fff" stroke-width="0.35" stroke-opacity="0.9" stroke-dasharray="0.8 0.8" pointer-events="none" />
@@ -415,6 +417,7 @@ export function SegmentsView() {
             <P shapes={small.map((i) => seg.pieces[i].shape)} fill="none" stroke={SMALL_PIECE} stroke-width="0.7" />
           </g>
         )}
+        {knobless.length > 0 && <PieceMarks shapes={knobless.map((i) => seg.pieces[i].shape)} color={KNOBLESS_PIECE} />}
         <Overlay d={d} />
         <g pointer-events="none">
           {shortCuts.map((c) => (
@@ -452,9 +455,11 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
   const shortCuts = step3 && showShortJoints.value ? r.shortCuts : [];
   // pieces whose narrowest neck is under the sidebar's threshold, when that highlight is on
   const thin = step3 ? [...thinNecks(r.necks)] : [];
+  // pieces none of whose joints is long enough for a knob, when that highlight is on
+  const knobless = step3 && showKnoblessPieces.value ? [...knoblessPieces(r.jointLens, r.minJoint)] : [];
   // fade the pieces while a problem overlay is on, so the highlights stand out
   const dim =
-    (knobs && ((showFailed && noKnob > 0) || (showLock && lockPieces.length > 0) || shortCuts.length > 0 || thin.length > 0)) || (showClash && clash.length > 0);
+    (knobs && ((showFailed && noKnob > 0) || (showLock && lockPieces.length > 0) || shortCuts.length > 0 || thin.length > 0 || knobless.length > 0)) || (showClash && clash.length > 0);
   // step through the colours of the piece's name that none of its neighbours wear (all of them if every one is taken);
   // in single colour mode the whole name changes, through the colours no other name wears
   const cycle = (i: number) => {
@@ -608,6 +613,7 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
               </>
             ))}
           {knobs && showFailed && r.failedCuts.map((c) => <JointMark pts={c} color={FAILED} />)}
+          {knobless.length > 0 && <PieceMarks shapes={knobless.map((i) => d.pieces[i].shape)} color={KNOBLESS_PIECE} />}
           {shortCuts.map((c) => (
             <JointMark pts={c} color={SHORT_JOINT} />
           ))}
@@ -637,6 +643,7 @@ const PREMERGE = '#1f5fd6';
 export const DROPPED = '#8e24aa';
 export const SMALL_PIECE = '#e53935';
 export const THIN_NECK = '#c62828';
+export const KNOBLESS_PIECE = '#5e35b1';
 // design view: the L2 frame is solid; the empty spaces in it are hatched
 const L2_FILL = '#dde7ee';
 const EMPTY_BG = '#fbfcfd';
@@ -653,6 +660,16 @@ function Toggle(props: { on: boolean; set: (v: boolean) => void; color: string; 
       <input type="checkbox" checked={props.on} disabled={disabled} onChange={() => props.set(!props.on)} />{' '}
       <span class="swatch" style={{ background: props.color }} /> {props.children} ({props.label ?? props.count})
     </label>
+  );
+}
+
+/** Highlighted pieces: a translucent fill with a white halo under a coloured outline. */
+function PieceMarks({ shapes, color }: { shapes: Shape[]; color: string }) {
+  return (
+    <g pointer-events="none">
+      <P shapes={shapes} fill={color} fill-opacity="0.35" stroke="#fff" stroke-width="1.4" />
+      <P shapes={shapes} fill="none" stroke={color} stroke-width="0.7" />
+    </g>
   );
 }
 

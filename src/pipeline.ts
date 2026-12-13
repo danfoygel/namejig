@@ -47,8 +47,8 @@ export interface SegView {
   key: string;
   /** hand merges in effect */
   merged: number;
-  /** each joint's length (mm) and its straight cut, for the short-joint highlight */
-  joints: { length: number; pts: Pt[] }[];
+  /** each joint's two pieces, length (mm) and straight cut, for the short-joint and knobless-piece highlights */
+  joints: { a: number; b: number; length: number; pts: Pt[] }[];
 }
 
 export type PieceSummary = Omit<PieceResult, 'raw' | 'pieces' | 'knobs' | 'cuts' | 'adj' | 'joints' | 'failedJoints'> & {
@@ -66,6 +66,8 @@ export type PieceSummary = Omit<PieceResult, 'raw' | 'pieces' | 'knobs' | 'cuts'
   minJoint: number;
   /** cut curves of the joints shorter than minJoint */
   shortCuts: Pt[][];
+  /** every joint's two pieces (indices into the pieces) and length (mm), for the knobless-piece highlight */
+  jointLens: { a: number; b: number; length: number }[];
   /** pieces that share a joint, per piece (they must differ in colour) */
   neighbors: number[][];
   /** each piece's narrowest neck, for the hover readout and the thin-neck highlight */
@@ -497,6 +499,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     lockCuts: pr.lock.knobless.map((id) => pr.cuts[id]),
     minJoint,
     shortCuts: runs.flatMap((r) => r.joints.filter((j) => j.length < minJoint && r.cuts[j.id]).map((j) => r.cuts[j.id])),
+    jointLens: runs.flatMap((r, k) => r.joints.map((j) => ({ a: j.a + k * nP, b: j.b + k * nP, length: j.length }))),
     neighbors: adjacent,
     necks,
     border: bpr && { pieces: bpr.pieces.length, knobs: bpr.proof.knobs, joints: bpr.joints.length },
@@ -648,7 +651,7 @@ function segView(runs: { hand: { seg: Segmentation; members: number[][]; applied
     v.jointCount += sg.adj.joints.length;
     if (border) v.borderJoints += sg.adj.joints.length;
     v.merged += hand.applied;
-    v.joints.push(...sg.adj.joints.map((j) => ({ length: j.length, pts: j.pts })));
+    v.joints.push(...sg.adj.joints.map((j) => ({ a: j.a + off, b: j.b + off, length: j.length, pts: j.pts })));
     off += sg.raw.length;
     cutOff += cut.raw.length;
   }

@@ -1,11 +1,11 @@
-import { design, designBasis, goStep, project, showShortJoints, showThinNecks, shownBasis, status, thinNeckMin, thinNecks, trial, tryAgain, update } from '../state';
+import { design, designBasis, goStep, knoblessPieces, project, showKnoblessPieces, showShortJoints, showThinNecks, shownBasis, status, thinNeckMin, thinNecks, trial, tryAgain, update } from '../state';
 import { layoutScore, pieceBasis } from '../layouts';
 import { coloured, connected, type Coloured, type Connected } from '../pipeline';
 import { minKnobJoint } from '../geom/piecing/knobs';
 import { Len, Num, Section, Select, Slider, ThresholdToggle, fmtLen } from './controls';
 import { FontPicker } from './FontPicker';
 import { Thumb } from './svg';
-import { SHORT_JOINT, THIN_NECK } from './Views';
+import { KNOBLESS_PIECE, SHORT_JOINT, THIN_NECK } from './Views';
 import { PieceScatter } from './PieceScatter';
 import { editCounts } from './LetterEditor';
 import { borderStock, laidOutNames, nameChoices, nameColors, namePick, type Algorithm, type Arrangement, type Project, type SizingMode, type Step, type Stock } from '../model';
@@ -625,8 +625,8 @@ function KnobLimits() {
 }
 
 /**
- * The shortest joint that can take a knob, and a toggle that highlights the joints shorter than it:
- * in step 2 on the pieces as cut, in step 3 on the pieces with their connectors.
+ * The shortest joint that can take a knob, and toggles that highlight the joints shorter than it and
+ * the pieces with no joint as long: in step 2 on the pieces as cut, in step 3 on the pieces with their connectors.
  */
 function ShortJoints({ step }: { step: 2 | 3 }) {
   const p = project.value;
@@ -634,6 +634,14 @@ function ShortJoints({ step }: { step: 2 | 3 }) {
   const min = knobJointLen(p);
   const short =
     step === 2 ? (d?.seg ? d.seg.joints.filter((j) => j.length < min).length : null) : connected(d) && d.stage >= 3 ? d.pieceResult.shortCuts.length : null;
+  const knobless =
+    step === 2
+      ? d?.seg
+        ? knoblessPieces(d.seg.joints, min).size
+        : null
+      : connected(d) && d.stage >= 3
+        ? knoblessPieces(d.pieceResult.jointLens, d.pieceResult.minJoint).size
+        : null;
   return (
     <>
       <div class="muted small" title="The widest regular tab at the smallest size the knobs' min neck and lock margin allow, plus min wall of acrylic either side. Shorter joints get a plain edge with no knob.">
@@ -642,6 +650,10 @@ function ShortJoints({ step }: { step: 2 | 3 }) {
       <label class="field check" title={`Highlight in the view every joint between two pieces shorter than ${min.toFixed(1)} mm (hover one for its length)`}>
         <input type="checkbox" checked={showShortJoints.value} onChange={() => (showShortJoints.value = !showShortJoints.value)} />
         <i class="swatch" style={{ background: SHORT_JOINT }} /> Highlight shorter joints{short !== null ? ` (${short})` : ''}
+      </label>
+      <label class="field check" title={`Highlight in the view every piece that touches another but has no joint at least ${min.toFixed(1)} mm long, so none of its joints can take a knob`}>
+        <input type="checkbox" checked={showKnoblessPieces.value} onChange={() => (showKnoblessPieces.value = !showKnoblessPieces.value)} />
+        <i class="swatch" style={{ background: KNOBLESS_PIECE }} /> Highlight pieces with zero suitable joints{knobless !== null ? ` (${knobless})` : ''}
       </label>
     </>
   );

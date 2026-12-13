@@ -29,6 +29,14 @@ export const hoverGap = signal(-1);
 export const showDropped = signal(false);
 /** highlight joints too short to take a knob, in the step-3/4 design view (session only) */
 export const showShortJoints = signal(false);
+/** highlight pieces none of whose joints is long enough to take a knob, in the step-2/3 views (session only) */
+export const showKnoblessPieces = signal(false);
+/** Indices of the pieces that touch another but have no joint at least `min` long: no joint of theirs can take a knob. */
+export function knoblessPieces(joints: { a: number; b: number; length: number }[], min: number): Set<number> {
+  const longest = new Map<number, number>();
+  for (const j of joints) for (const i of [j.a, j.b]) longest.set(i, Math.max(longest.get(i) ?? 0, j.length));
+  return new Set([...longest].filter(([, l]) => l < min).map(([i]) => i));
+}
 /** highlight step-2 pieces whose width or height is under smallPieceMin (mm), in the view and the scatterplot (session only) */
 export const showSmallPieces = signal(false);
 export const smallPieceMin = signal(12.7);
