@@ -178,10 +178,29 @@ export function scrapCuts(p: Project, W: number, H: number, pocket: Shape[], gly
   return { counters, gaps, seams };
 }
 
+/** How far the cover runs past the body's bottom edge: the strip holding the tongues (and the bottom engraving). */
+export function coverOverrun(p: Project): number {
+  const t = p.frame.tongue;
+  return t.tipGap + t.length + t.rootMargin;
+}
+
+/**
+ * The tongues' centres (x): the outermost `inset` in from the body's sides, the rest spread evenly
+ * between, leaving the middle of the strip for the engraving; one tongue sits in the middle.
+ */
+export function tongueXs(p: Project, W: number): number[] {
+  const t = p.frame.tongue;
+  if (t.count < 1) return [];
+  const a = t.inset + t.width / 2,
+    b = W - t.inset - t.width / 2;
+  if (t.count === 1 || b <= a) return Array.from({ length: t.count }, (_, i) => (W * (i + 1)) / (t.count + 1));
+  return Array.from({ length: t.count }, (_, i) => a + ((b - a) * i) / (t.count - 1));
+}
+
 export function buildFrame(p: Project, W: number, H: number, pocket: Shape[], engraveShapes: Shape[], l2: L2Geom = buildL2(p, W, H, pocket)): FrameGeom {
   const { overhang: o, strip: s, crossbar: c, tongue: t } = p.frame;
   const g = p.fit.slideGap;
-  const overrun = t.tipGap + t.length + t.rootMargin;
+  const overrun = coverOverrun(p);
   const { holes, holeShapes } = l2;
 
   const parts: Part[] = [];
@@ -216,8 +235,7 @@ export function buildFrame(p: Project, W: number, H: number, pocket: Shape[], en
   const scores: Pt[][] = [];
   const yTip = H + t.tipGap;
   const yRoot = yTip + t.length;
-  for (let i = 0; i < t.count; i++) {
-    const x = (W * (i + 1)) / (t.count + 1);
+  for (const x of tongueXs(p, W)) {
     const l = x - t.width / 2,
       r = x + t.width / 2;
     slots.push(
@@ -238,7 +256,8 @@ export function buildFrame(p: Project, W: number, H: number, pocket: Shape[], en
     role: 'L3',
     region: difference([rect(cx0, cy0, cw, ch)], [...holeShapes, ...slots]),
     scores,
-    // engraved on the back face as laid out, so it reads from the back (and mirrored from the front)
+    // cut front face up: the engraving lands on the front face (under the L4 border at the bottom),
+    // already mirrored by the caller so it reads from the back
     engrave: engraveShapes,
   });
 

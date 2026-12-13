@@ -3,12 +3,12 @@ import { borderStock, laidOutNames, layoutEdits, nameColors, type Arrangement, t
 import type { Pt, Shape } from './geom/types';
 import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/text';
 import { arrange, NOMINAL_EM, reshapeLetters, sizeAndPlace, type Silhouette } from './geom/layout';
-import { buildFrame, buildL2, scrapCuts, type FrameGeom, type Part } from './geom/frame';
+import { buildFrame, buildL2, coverOverrun, scrapCuts, tongueXs, type FrameGeom, type Part } from './geom/frame';
 import { neckOf, type GapInfo } from './geom/gaps';
 import { makePieces, mergeSegments, minJointLen, rawPartition, segment, type PieceResult, type ProofReport, type Progress, type Segmentation } from './geom/piecing';
 import { colorPieces, minColors, type MinColors } from './geom/color';
 import { nest, applyPlacement, type NestResult } from './geom/nest';
-import { difference, intersect, offset, shapeArea, shapesArea, shapesBBox, translateShapes, union } from './geom/clip';
+import { difference, intersect, offset, rect, shapeArea, shapesArea, shapesBBox, transformShapes, translateShapes, union } from './geom/clip';
 import { svgDocument, type SvgItem } from './geom/svg';
 import { couponSvg } from './geom/coupon';
 import { borderGeom, insideBox, segmentBorder, type BorderGeom, type Box } from './geom/border';
@@ -98,6 +98,8 @@ export interface Design {
   frame: FrameGeom;
   /** parts of the L2 frame cut away because they would hang by a thin neck (left empty) */
   dropped: Shape[];
+  /** the engraved text on L3's front face, as seen from the front (mirrored: it reads from the back) */
+  text: Shape[];
   /** the L4 border band (glued round the cover's front), when it is on; its pieces are the last in `pieces` */
   border: { ring: Shape; inner: Box; color: string } | null;
   /** gaps between letters: islands cut from L2 stock and glued into the pocket (parts G1, G2, …) */
@@ -176,9 +178,20 @@ export function silhouetteFor(font: LoadedFont, p: Project, kind: Arrangement = 
   });
 }
 
-function engraveShapes(font: LoadedFont, p: Project, W: number, H: number): Shape[] {
-  const out: Shape[] = [];
+/** One engraved line of text, laid out as it reads (from the back of the suncatcher), in body coords. */
+interface EngraveLine {
+  where: 'bottom' | 'top';
+  shapes: Shape[];
+}
+
+/**
+ * The engraved text, as it reads. Bottom lines sit in the cover's strip below the body, between the
+ * tongues (and under the L4 border when it is on); top lines in the margin just below the crossbar.
+ */
+function engraveLines(font: LoadedFont, p: Project, W: number, H: number): EngraveLine[] {
+  const out: EngraveLine[] = [];
   const groups = { bottom: p.engrave.filter((e) => e.text.trim() && e.where === 'bottom'), top: p.engrave.filter((e) => e.text.trim() && e.where === 'top') };
+  const strip = H + coverOverrun(p);
   for (const where of ['bottom', 'top'] as const) {
     const lines = groups[where];
     if (!lines.length) continue;
@@ -190,18 +203,22 @@ function engraveShapes(font: LoadedFont, p: Project, W: number, H: number): Shap
     });
     const gap = 0.5;
     const total = laid.reduce((t, x) => t + x.cap, 0) + gap * laid[0].cap * (laid.length - 1);
-    const band = where === 'bottom' ? [H - p.margins.bottom, H] : [0, p.margins.top];
+    // the bottom strip: the part of it the border covers, when there is one
+    const band = where === 'bottom' ? [p.border.on ? Math.max(H, strip - p.border.width) : H, strip] : [0, p.margins.top];
     let y = (band[0] + band[1]) / 2 - total / 2;
     for (const { l, cap } of laid) {
       y += cap;
       const bb = shapesBBox(l.shapes);
       const dx = W / 2 - (bb.minX + bb.maxX) / 2;
-      out.push(...translateShapes(l.shapes, dx, y));
+      out.push({ where, shapes: translateShapes(l.shapes, dx, y) });
       y += gap * cap;
     }
   }
   return out;
 }
+
+/** Mirror about the body's centre line x = W/2: from as it reads from the back to as seen from the front. */
+const mirrorX = (ss: Shape[], W: number): Shape[] => transformShapes(ss, (q) => ({ x: W - q.x, y: q.y }));
 
 /** The pairs of names (as in `name`, layout order) whose pieces touch, each once. */
 function nameEdges(name: number[], edges: [number, number][]): [number, number][] {
@@ -304,8 +321,19 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     return { ...w, color: mine[(p.singleColor ? w.name : i) % Math.max(1, mine.length)] ?? '' };
   });
 
-  const engrave = engraveShapes(font, p, sil.W, sil.H);
+  // L3 is cut front face up and the text engraved on that face, so it goes on mirrored to read from the back
+  const lines = engraveLines(font, p, sil.W, sil.H);
+  const engrave = mirrorX(lines.flatMap((l) => l.shapes), sil.W);
   const frame = buildFrame(p, sil.W, sil.H, sil.shapes, engrave, l2);
+  const bottomText = lines.filter((l) => l.where === 'bottom').flatMap((l) => l.shapes);
+  if (bottomText.length) {
+    const tb = shapesBBox(bottomText);
+    const t = p.frame.tongue;
+    const reach = t.width / 2 + t.slot + 1;
+    if (tongueXs(p, sil.W).some((x) => tb.minX < x + reach && tb.maxX > x - reach))
+      warnings.push('The engraving runs into a spring tongue: move the tongues out (Spring tongues → Inset), or make the text smaller or shorter.');
+    if (tb.minY < sil.H + 1 || tb.maxY > sil.H + coverOverrun(p) - 1) warnings.push('The engraving is taller than the strip below the body: make the text smaller, or the tongues longer.');
+  }
   const partIndex: Record<string, Part> = {};
   for (const part of frame.parts) partIndex[part.id] = part;
 
@@ -315,7 +343,10 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   if (typeof bg === 'string') errors.push(bg);
   else if (bg) {
     if (!insideBox(shapesBBox(sil.shapes), bg.inner)) warnings.push('The L4 border hides part of the name: make the border narrower or the margins wider.');
-    if (engrave.length && !insideBox(shapesBBox(engrave), bg.inner)) warnings.push('The L4 border hides part of the engraving.');
+    const topText = mirrorX(lines.filter((l) => l.where === 'top').flatMap((l) => l.shapes), sil.W);
+    if (topText.length && !insideBox(shapesBBox(topText), bg.inner)) warnings.push('The L4 border hides part of the top engraving.');
+    if (bottomText.length && shapesBBox(bottomText).minY < frame.cover.y + frame.cover.h - p.border.width)
+      warnings.push('Part of the bottom engraving is above the L4 border, so it is not covered on the front: make the border wider or the text smaller.');
     const tight = bg.holes.filter((h) => shapesArea(difference(offset([h], p.piecing.minWall), [bg.ring])) > 1e-3).length;
     if (tight) warnings.push(`${tight} hanging hole(s) come within ${p.piecing.minWall} mm (min wall) of an edge of the L4 border: move the holes or change the border width.`);
   }
@@ -336,6 +367,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     words,
     frame,
     dropped: l2.dropped,
+    text: engrave,
     border: border && { ring: border.ring, inner: border.inner, color: borderStock(p) },
     gaps: l2.gaps,
     partIndex,
@@ -407,12 +439,12 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     if (crossed) warnings.push(`${crossed} hanging hole(s) cross a cut between L4 border pieces: Try again, or re-roll the pieces.`);
   }
   if (bpr) {
-    // the border pieces' outlines, engraved on L3's back face (mirrored, so they sit under the pieces) to glue them by
+    // the border pieces' outlines, engraved on L3's front face (under the pieces) to glue them by
     const L3 = partIndex['L3'];
-    const lines = cached(`boutline|${JSON.stringify([bKey, borderPairs, knobOpts, p.proof, p.frame, sil.W])}`, () =>
-      borderOutline(bpr.pieces, L3.region, sil.W),
+    const glue = cached(`boutline|${JSON.stringify([bKey, borderPairs, knobOpts, p.proof, p.frame, p.engrave, sil.W])}`, () =>
+      borderOutline(bpr.pieces, L3.region, lines.map((l) => mirrorX(l.shapes, sil.W))),
     );
-    const withLines: Part = { ...L3, engrave: [...L3.engrave, ...lines] };
+    const withLines: Part = { ...L3, engrave: [...L3.engrave, ...glue] };
     frame.parts[frame.parts.indexOf(L3)] = withLines;
     partIndex['L3'] = withLines;
   }
@@ -614,17 +646,20 @@ function segView(runs: { hand: { seg: Segmentation; members: number[][]; applied
 export const BORDER_LINE = 0.4;
 
 /**
- * The outlines of the border's pieces as thin engrave regions on L3, mirrored for its back face
- * (about x = W/2) so each lies under its piece on the front. They stop 1 mm short of L3's own cut edges, where a line adds nothing.
+ * The outlines of the border's pieces as thin engrave regions on L3's front face, under the pieces.
+ * They stop 1 mm short of L3's own cut edges, where a line adds nothing, and of each line of text.
  */
-function borderOutline(pieces: Shape[], l3: Shape[], W: number): Shape[] {
+function borderOutline(pieces: Shape[], l3: Shape[], text: Shape[][]): Shape[] {
   const h = BORDER_LINE / 2;
   const bands = pieces.flatMap((s) => {
     const o: Shape = { outer: s.outer, holes: [] };
     return difference(offset([o], h), offset([o], -h));
   });
-  const lines = intersect(union(bands), offset(l3, -1));
-  return lines.map((sh) => ({ outer: sh.outer.map((q) => ({ x: W - q.x, y: q.y })), holes: sh.holes.map((r) => r.map((q) => ({ x: W - q.x, y: q.y }))) }));
+  const keep = text.map((t) => {
+    const b = shapesBBox(t);
+    return rect(b.minX - 1, b.minY - 1, b.maxX - b.minX + 2, b.maxY - b.minY + 2);
+  });
+  return difference(intersect(union(bands), offset(l3, -1)), keep);
 }
 
 /** The names' certificate and the border's, added up. */

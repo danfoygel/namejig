@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultProject } from '../src/model';
-import { buildL2 } from '../src/geom/frame';
+import { buildFrame, buildL2, tongueXs } from '../src/geom/frame';
 import { difference, offset, rect, shapesArea, union } from '../src/geom/clip';
 import { extractJoints } from '../src/geom/piecing/joints';
 import type { Shape } from '../src/geom/types';
@@ -39,5 +39,27 @@ describe('L2 frame', () => {
     // the patch's 4 sides (~100 mm, less the slit) move from wall to counter
     expect(withWall.wall[0] - without.wall[0]).toBeGreaterThan(95);
     expect(without.counter[0] - withWall.counter[0]).toBeCloseTo(withWall.wall[0] - without.wall[0], 6);
+  });
+});
+
+describe('spring tongues', () => {
+  it('sit an inset in from the sides, leaving the middle of the strip clear', () => {
+    const p = defaultProject();
+    const t = p.frame.tongue;
+    const W = 254;
+    const xs = tongueXs(p, W);
+    expect(xs.length).toBe(2);
+    expect(xs[0] - t.width / 2).toBeCloseTo(t.inset, 6);
+    expect(W - (xs[1] + t.width / 2)).toBeCloseTo(t.inset, 6);
+    // the slots in L3 are where the tongues are: the middle of the strip is uncut
+    const L3 = buildFrame(p, W, 150, [], []).parts.find((q) => q.id === 'L3')!;
+    expect(L3.scores.map((l) => (l[0].x + l[1].x) / 2)).toEqual(xs);
+    const strip = rect(xs[0] + t.width, 150, xs[1] - xs[0] - 2 * t.width, 20);
+    expect(shapesArea(difference([strip], L3.region))).toBeLessThan(1e-6);
+    // more spread evenly between; one sits in the middle
+    p.frame.tongue.count = 3;
+    expect(tongueXs(p, W)[1]).toBeCloseTo(W / 2, 6);
+    p.frame.tongue.count = 1;
+    expect(tongueXs(p, W)).toEqual([W / 2]);
   });
 });
