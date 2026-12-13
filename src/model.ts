@@ -98,8 +98,8 @@ export interface Project {
     holes: { dia: number; insetX: number; insetY: number };
     /** narrowest neck of L2 that may hold up a part of the frame; parts hanging by a thinner one are cut away (0 = keep all) */
     minWeb: number;
-    /** radius (mm) the gap parts' outside corners are rounded to, so they have no fragile sharp tips (0 = sharp) */
-    gapRadius: number;
+    /** radius (mm) the outside corners of the gap parts and of L2 at its pocket are rounded to, so they have no fragile sharp tips (0 = sharp) */
+    cornerRadius: number;
   };
   /**
    * splitWords: lay out pieces for each word on its own, so no piece crosses from one word into another.
@@ -184,7 +184,7 @@ export function defaultProject(): Project {
       tongue: { count: 2, width: 0.6 * IN, length: 0.9 * IN, slot: 1.2, relief: 2.5, rootMargin: 0.3 * IN, tipGap: 0.6, inset: TONGUE_INSET },
       holes: { dia: 0.16 * IN, insetX: 0.3 * IN, insetY: 0.3 * IN },
       minWeb: 3,
-      gapRadius: 1,
+      cornerRadius: 1,
     },
     piecing: { algorithm: 'stroke', seed: 1, pieceSize: 0.9 * IN, minNeck: 3, knobNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, crossNames: true, layout: 0, merges: [], mergeKey: '' },
     proof: { tau: 0.5 },
@@ -275,8 +275,12 @@ export function migrate(p: Partial<Project>): Project {
   }
   // Knobs used to share step 1's min neck; a project saved then keeps that value for its knobs.
   if (p.piecing && p.piecing.knobNeck === undefined && typeof p.piecing.minNeck === 'number') p = { ...p, piecing: { ...p.piecing, knobNeck: p.piecing.minNeck } };
-  // Gap parts used to keep their sharp tips; a project saved then keeps them, so its hand merges (keyed on the gaps) still apply.
-  if (p.frame && p.frame.gapRadius === undefined) p = { ...p, frame: { ...p.frame, gapRadius: 0 } };
+  // Gap parts and L2 used to keep their sharp tips; a project saved then keeps them, so its hand merges
+  // (keyed on the gaps and the frame) still apply. The radius was the gap parts' alone for a while.
+  if (p.frame && p.frame.cornerRadius === undefined) {
+    const { gapRadius, ...frame } = p.frame as typeof p.frame & { gapRadius?: number };
+    p = { ...p, frame: { ...frame, cornerRadius: gapRadius ?? 0 } };
+  }
   const merge = (a: any, b: any): any => {
     if (Array.isArray(a) || typeof a !== 'object' || a === null) return b === undefined ? a : b;
     const o: any = { ...a };

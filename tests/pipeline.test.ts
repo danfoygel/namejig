@@ -284,7 +284,8 @@ describe('pipeline', () => {
 describe('layouts', () => {
   it('builds one connector attempt per run on the same pieces, and "Try again" can find a better one', async () => {
     const p = defaultProject();
-    // found by search: attempt 1 leaves a joint without a unique knob, and attempt 2 certifies
+    // found by search (with sharp corners): attempt 1 leaves a joint without a unique knob, and attempt 2 certifies
+    p.frame.cornerRadius = 0;
     p.names = [{ text: 'Bo' }];
     p.piecing.pieceSize = 20;
     p.piecing.algorithm = 'grid';

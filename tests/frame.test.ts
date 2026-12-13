@@ -40,6 +40,55 @@ describe('L2 frame', () => {
     expect(withWall.wall[0] - without.wall[0]).toBeGreaterThan(95);
     expect(without.counter[0] - withWall.counter[0]).toBeCloseTo(withWall.wall[0] - without.wall[0], 6);
   });
+
+  describe('rounded tips', () => {
+    // a letter with a V notched into its foot (like the gap between an M's legs): L2 fills the notch with a spike
+    // (its sides in 0.5 mm steps: the lock rule classes each edge of a piece by its midpoint)
+    const side = (a: { x: number; y: number }, b: { x: number; y: number }) => Array.from({ length: 54 }, (_, i) => ({ x: a.x + ((b.x - a.x) * i) / 54, y: a.y + ((b.y - a.y) * i) / 54 }));
+    const notched: Shape[] = [{ outer: [{ x: 20, y: 10 }, ...side({ x: 40, y: 10 }, { x: 50, y: 35 }), ...side({ x: 50, y: 35 }, { x: 60, y: 10 }), { x: 60, y: 10 }, { x: 80, y: 10 }, { x: 80, y: 50 }, { x: 20, y: 50 }], holes: [] }];
+    const sharp = defaultProject();
+    sharp.frame.cornerRadius = 0;
+    const inL2 = (region: Shape[], x: number, y: number) => region.some((s) => pointInShape({ x, y }, s));
+
+    it("trims L2's sharp spike back from the point to the corner radius", () => {
+      // the spike's tip (about 44°) sits at y ≈ 34.7 past the pocket clearance; rounded to 1 mm it ends about 1.7 mm short of that
+      const a = buildL2(sharp, 100, 60, notched);
+      const b = buildL2(p, 100, 60, notched);
+      expect(a.trimmed).toEqual([]);
+      expect(inL2(a.region, 50, 34)).toBe(true);
+      expect(inL2(b.region, 50, 34)).toBe(false);
+      expect(inL2(b.region, 50, 32.5)).toBe(true);
+      expect(b.trimmed.length).toBeGreaterThan(0);
+      // only a crumb goes: the frame is still one piece with the same holes
+      expect(b.region.length).toBe(1);
+      expect(b.region[0].holes.length).toBe(a.region[0].holes.length);
+      expect(shapesArea(a.region) - shapesArea(b.region)).toBeLessThan(2);
+      expect(shapesArea(a.region) - shapesArea(b.region)).toBeCloseTo(shapesArea(b.trimmed), 1);
+    });
+
+    it("leaves L2's outer corners square, and a thin bridge between two pockets whole", () => {
+      // two letters 1.5 mm apart: the strip of L2 between them joins the frame at both ends
+      const pair = [rect(20, 10, 30, 40), rect(51.5, 10, 30, 40)];
+      const a = buildL2(sharp, 100, 60, pair);
+      const b = buildL2(p, 100, 60, pair);
+      expect(inL2(b.region, 50.75, 30)).toBe(true);
+      expect(b.region[0].holes.length).toBe(a.region[0].holes.length);
+      expect(shapesArea(b.region)).toBeCloseTo(shapesArea(a.region), 3);
+      const o = p.frame.overhang;
+      expect(inL2(b.region, -o + 0.05, 0.05)).toBe(true);
+      expect(inL2(b.region, 100 + o - 0.05, 60 - 0.05)).toBe(true);
+    });
+
+    it('pocket edges beside a trimmed tip hold nothing', () => {
+      const l2 = buildL2(p, 100, 60, notched);
+      const voids = offset(l2.trimmed, p.fit.pocketGap + 0.05);
+      const withWall = extractJoints(notched, notched);
+      const without = extractJoints(notched, notched, voids);
+      // the last 1.7 mm or so of both sides of the notch
+      expect(withWall.wall[0] - without.wall[0]).toBeGreaterThan(3);
+      expect(withWall.wall[0] - without.wall[0]).toBeLessThan(8);
+    });
+  });
 });
 
 describe('L3 cover tongues', () => {

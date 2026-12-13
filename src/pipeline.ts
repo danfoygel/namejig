@@ -298,7 +298,8 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   // L2 comes first: where it drops a thin-necked part of the frame, the pieces beside it lose their
   // wall, and the lock rule has to know.
   const l2 = buildL2(p, sil0.W, sil0.H, sil0.shapes, sil0.glyphs.map((g) => g.shapes));
-  const voids = offset(l2.dropped, p.fit.pocketGap + 0.05);
+  // so are L2's sharp tips, trimmed back to the corner radius: the pocket edges beside them hold nothing
+  const voids = offset([...l2.dropped, ...l2.trimmed], p.fit.pocketGap + 0.05);
   // a glued-in gap island (between letters or a counter) holds the pieces around it: its hole in the silhouette is a wall
   const walls = offset(l2.gaps.map((g) => g.shape), p.fit.pocketGap + 0.05);
   const sil: Silhouette = voids.length || walls.length ? { ...sil0, voids, walls } : sil0;
