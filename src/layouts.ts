@@ -34,10 +34,10 @@ function borderBasis(p: Project): unknown {
  * walk past step k (they go forward again to see what it does to the later steps).
  */
 export function stepBasis(p: Project, k: 1 | 2 | 3 | 4): string {
-  const { algorithm, seed, pieceSize, splitWords, crossNames, minNeck, minWall, lockMargin, layout, merges } = p.piecing;
+  const { algorithm, seed, pieceSize, splitWords, crossNames, minNeck, knobNeck, minWall, lockMargin, layout, merges } = p.piecing;
   const s1 = [p.names, p.font, p.tracking, p.letterEdits, p.arrangement, p.lineOverlap, p.slideNames, p.singleColor, p.sizing, p.margins, minNeck, p.frame.holes];
   const s2 = [algorithm, seed, pieceSize, splitWords, merges, borderBasis(p)];
-  const s3 = [minWall, lockMargin, p.proof, layout, p.singleColor && crossNames];
+  const s3 = [knobNeck, minWall, lockMargin, p.proof, layout, p.singleColor && crossNames];
   // the piece colours on offer, and how they are dealt out
   const s4 = [p.colors, p.materials.stock.filter((s) => s.forPieces).map((s) => [s.id, s.color]), p.border.on && p.border.color];
   return JSON.stringify([s1, s2, s3, s4].slice(0, k));

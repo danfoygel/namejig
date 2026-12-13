@@ -14,6 +14,15 @@ describe('migrate', () => {
     expect(p.names).toEqual([{ text: 'Ana' }, { text: 'Bo' }]);
   });
 
+  it("gives a project saved before the knobs had their own min neck its step-1 min neck for them", () => {
+    const old: any = JSON.parse(JSON.stringify(defaultProject()));
+    delete old.piecing.knobNeck;
+    old.piecing.minNeck = 2.4;
+    expect(migrate(old).piecing.knobNeck).toBe(2.4);
+    old.piecing.knobNeck = 3.5;
+    expect(migrate(old).piecing.knobNeck).toBe(3.5);
+  });
+
   it('moves tongues saved at the old 0.5" default inset in to the new default, and keeps any other inset', () => {
     const d = defaultProject();
     const old: any = JSON.parse(JSON.stringify(d));

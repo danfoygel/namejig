@@ -472,7 +472,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   for (const [a, b] of [...edges, ...bEdges]) if (a !== b && !adjacent[a].includes(b)) (adjacent[a].push(b), adjacent[b].push(a));
   design.pieces = allPieces.map((s, i) => ({ shape: s, color: '', name: allName[i], ...(i >= nP ? { border: true } : {}) }));
   design.pieceKey = hash(pieceKey);
-  const minJoint = minJointLen({ minNeck: p.piecing.minNeck, minWall: p.piecing.minWall, lockMargin: p.piecing.lockMargin });
+  const minJoint = minJointLen({ minNeck: p.piecing.knobNeck, minWall: p.piecing.minWall, lockMargin: p.piecing.lockMargin });
   progress('Measuring necks', 0);
   const necks = cached(`necks|${pieceKey}`, () =>
     allPieces.map((s, i): PieceNeck => {
