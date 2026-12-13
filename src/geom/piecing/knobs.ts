@@ -197,19 +197,20 @@ export function minTabUnit(lim: KnobLimits, L: number, s: TabShape): { T: number
 /**
  * Shortest joint that gets a knob: the widest of the regular tab shapes (the corners of the neck
  * pinch and head spread ranges) at the smallest size its neck and lock margin allow, with minWall
- * of acrylic either side, and at least 8 mm. Which shape is widest depends on which limit binds: a
- * wide head when the neck does, a narrow head (little natural overhang) when the lock margin does.
+ * of acrylic either side. There is no fixed floor: the three limits alone decide. Which shape is
+ * widest depends on which limit binds: a wide head when the neck does, a narrow head (little
+ * natural overhang) when the lock margin does.
  * A tab's shape depends on the joint's length, so each length is found by fixed-point iteration.
  */
 export function minKnobJoint(lim: KnobLimits): number {
-  let worst = 8;
+  let worst = 0;
   for (const n of [N_MIN, N_MAX])
     for (const h of [H_MIN, H_MAX]) {
       const s: TabShape = { n, h, v: (V_MIN + V_MAX) / 2, cf: 0, df: 0 };
       let L = 10;
       for (let it = 0; it < 8; it++) {
         const { T, reachPerT } = minTabUnit(lim, L, s);
-        const next = Math.max(8, 2 * reachPerT * T + 2 * lim.minWall);
+        const next = 2 * reachPerT * T + 2 * lim.minWall;
         const done = Math.abs(next - L) < 0.01;
         L = next;
         if (done) break;
