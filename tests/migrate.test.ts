@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultProject, migrate } from '../src/model';
+import { defaultProject, migrate, nameColors } from '../src/model';
 
 describe('migrate', () => {
   it('turns per-name piece sizes into one design-wide piece size', () => {
@@ -45,5 +45,23 @@ describe('migrate', () => {
     const p = defaultProject();
     p.piecing.pieceSize = 17;
     expect(migrate(JSON.parse(JSON.stringify(p))).piecing.pieceSize).toBe(17);
+  });
+
+  it('turns a single colour name ticked for one colour into its pick, and ignores ticks in that mode', () => {
+    const old: any = defaultProject();
+    old.singleColor = true;
+    old.names = [{ text: 'Ana' }, { text: 'Bo' }];
+    const tinted = old.materials.stock.filter((s: any) => s.forPieces).map((s: any) => s.id);
+    old.colors.off = [tinted.filter((c: string) => c !== 'green'), []];
+    delete old.colors.pick;
+    const p = migrate(old);
+    expect(p.colors.pick).toEqual(['green', '']);
+    expect(nameColors(p, 0)).toEqual(['green']);
+    expect(nameColors(p, 1)).toEqual(tinted);
+    // out of single colour mode the pick is set aside and the ticks apply again
+    p.singleColor = false;
+    expect(nameColors(p, 0)).toEqual(['green']);
+    p.colors.off = [];
+    expect(nameColors(p, 0)).toEqual(tinted);
   });
 });

@@ -130,9 +130,10 @@ export interface Project {
   /**
    * seed: how the colours are dealt out; overrides: pieces coloured by hand (they apply only on the
    * pieces they were made on, overrideKey). off: per name (index into `names`), the piece colours
-   * left out for that name's pieces.
+   * left out for that name's pieces. pick: in single colour mode, per name, the colour chosen for
+   * it ('' or missing = dealt out with the rest); `off` doesn't apply in that mode.
    */
-  colors: { seed: number; overrides: Record<string, string>; overrideKey: string; off: string[][] };
+  colors: { seed: number; overrides: Record<string, string>; overrideKey: string; off: string[][]; pick: string[] };
   materials: {
     bed: { w: number; h: number };
     stock: Stock[];
@@ -178,7 +179,7 @@ export function defaultProject(): Project {
     proof: { tau: 0.5 },
     border: { on: false, width: 1 * IN, pieceSize: 0.9 * IN, color: '' },
     fit: { kerf: 0.2, pieceGap: 0.1, pocketGap: 0.1, slideGap: 0.4 },
-    colors: { seed: 1, overrides: {}, overrideKey: '', off: [] },
+    colors: { seed: 1, overrides: {}, overrideKey: '', off: [], pick: [] },
     materials: {
       bed: { w: 24 * IN, h: 12 * IN },
       stock: [
@@ -223,6 +224,15 @@ export function migrate(p: Partial<Project>): Project {
     const stock = m.stock?.some((s) => s.id === ADHESIVE_STOCK.id) ? m.stock : [...(m.stock ?? d.materials.stock), { ...ADHESIVE_STOCK, ...(l2 ? { thickness: l2.thickness, w: l2.w, h: l2.h } : {}) }];
     p = { ...p, materials: { ...m, stock, assign: { ...d.materials.assign, ...m.assign, gap: ADHESIVE_STOCK.id } } };
   }
+  // Single colour mode used to take each name's colour from its ticks; a name ticked for just one keeps it.
+  if (p.singleColor && p.colors && !p.colors.pick && p.materials?.stock) {
+    const st = p.materials.stock;
+    const pick = (p.names ?? []).map((_, i) => {
+      const on = st.filter((s) => s.forPieces && !p.colors!.off?.[i]?.includes(s.id));
+      return on.length === 1 ? on[0].id : '';
+    });
+    p = { ...p, colors: { ...p.colors, pick } };
+  }
   const merge = (a: any, b: any): any => {
     if (Array.isArray(a) || typeof a !== 'object' || a === null) return b === undefined ? a : b;
     const o: any = { ...a };
@@ -257,15 +267,28 @@ export const layoutEdits = (p: Project): Map<number, LetterChange>[] => laidOutN
 export const laidOutNames = (p: Project): number[] => p.names.flatMap((n, i) => (n.text.trim() ? [i] : []));
 
 /**
- * The piece colours (stock ids) on offer to name `name` (an index into `names`): those ticked for it,
- * less the L4 border's colour (its own, so its pieces stand apart) unless that would leave none.
+ * The piece colours (stock ids) name `name` (an index into `names`) may be given: those ticked for it
+ * (in single colour mode, every piece colour), less the L4 border's colour (its own, so its pieces
+ * stand apart) unless that would leave none.
  */
-export function nameColors(p: Project, name: number): string[] {
-  const all = p.materials.stock.filter((s) => s.forPieces && !p.colors.off[name]?.includes(s.id)).map((s) => s.id);
+export function nameChoices(p: Project, name: number): string[] {
+  const all = p.materials.stock.filter((s) => s.forPieces && (p.singleColor || !p.colors.off[name]?.includes(s.id))).map((s) => s.id);
   if (!p.border.on) return all;
   const b = borderStock(p);
   const rest = all.filter((c) => c !== b);
   return rest.length ? rest : all;
+}
+
+/** The colour picked for name `name` in single colour mode, if it is still one of its choices ('' if not). */
+export function namePick(p: Project, name: number): string {
+  const c = p.singleColor ? (p.colors.pick[name] ?? '') : '';
+  return c && nameChoices(p, name).includes(c) ? c : '';
+}
+
+/** The piece colours on offer to name `name`: its pick in single colour mode, if it has one, else its choices. */
+export function nameColors(p: Project, name: number): string[] {
+  const c = namePick(p, name);
+  return c ? [c] : nameChoices(p, name);
 }
 
 /** The stock the L4 border is cut from: the chosen one, else the last piece colour ('' if none). */

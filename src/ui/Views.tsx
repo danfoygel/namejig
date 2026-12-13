@@ -3,7 +3,7 @@ import type { AcrylicScene } from './scene3d';
 import { design, hoverGap, hoverPiece, project, showDropped, showShortJoints, showThinNecks, smallPieces, status, thinNeckMin, thinNecks, update, view, type View } from '../state';
 import type { Connected, Design } from '../pipeline';
 import { minKnobJoint } from '../geom/piecing/knobs';
-import { borderStock, laidOutNames, nameColors, type Project } from '../model';
+import { borderStock, laidOutNames, nameChoices, nameColors, type Project } from '../model';
 import type { Pt, Shape } from '../geom/types';
 import type { GapInfo } from '../geom/gaps';
 import { applyPlacement } from '../geom/nest';
@@ -437,7 +437,9 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
       return;
     }
     const name = d.pieces[i].name;
-    const palette = nameColors(p, laidOutNames(p)[name] ?? -1);
+    const n = laidOutNames(p)[name] ?? -1;
+    // single colour mode steps through every colour the name may wear, not just the one picked for it
+    const palette = p.singleColor ? nameChoices(p, n) : nameColors(p, n);
     if (!palette.length) return;
     const cur = d.pieces[i].color;
     const taken = new Set(p.singleColor ? d.pieces.filter((pc) => pc.name !== name).map((pc) => pc.color) : r.neighbors[i].map((j) => d.pieces[j].color));
@@ -453,6 +455,16 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
       }
     }
     if (next === cur) return;
+    // single colour mode: pick it for the name, and every other name the colour it wears now, so only this name changes
+    if (p.singleColor) {
+      const names = laidOutNames(p);
+      update((q) => {
+        q.colors.pick = q.names.map((_, k) => q.colors.pick[k] ?? '');
+        for (const pc of d.pieces) if (!pc.border && names[pc.name] !== undefined) q.colors.pick[names[pc.name]] = pc.color;
+        q.colors.pick[n] = next;
+      });
+      return;
+    }
     // pin every piece to the colour it shows now, so the click changes this piece and nothing else
     update((q) => {
       const mine = (k: number) => (p.singleColor ? d.pieces[k].name === name : k === i);
