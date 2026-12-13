@@ -272,7 +272,7 @@ function PiecesStep() {
       <Section title="Piece size" open>
         <Slider
           label="Piece size"
-          title="Target piece size for the whole design (about the square root of a piece's area)"
+          title="Target piece size for the names (about the square root of a piece's area). The L4 border has its own piece length below."
           value={p.piecing.pieceSize}
           min={10}
           max={60}
@@ -355,16 +355,27 @@ function BorderControls() {
   const p = project.value;
   return (
     <Section title="L4 border" open>
-      <label class="field check" title="A frame of jigsaw pieces glued round the front of the cover (a fourth layer), its outer edge flush with the cover's. It is cut at the piece size above, all in one colour (step 4), with the hanging holes through its corner pieces.">
+      <label class="field check" title="A frame of jigsaw pieces glued round the front of the cover (a fourth layer), its outer edge flush with the cover's. It is cut at its own piece length, all in one colour (step 4), with the hanging holes through its corner pieces.">
         <input type="checkbox" checked={p.border.on} onChange={() => update((q) => void (q.border.on = !q.border.on))} />
         Jigsaw border on the cover
       </label>
       {p.border.on && (
         <>
           <Len label="Width" value={p.border.width} min={8} onChange={(v) => update((q) => void (q.border.width = v))} title="How wide the border is, in from the cover's outer edge. It covers the margins of the clear frame behind it." />
+          <Slider
+            label="Piece length"
+            title="Target length of the border's side pieces along the side (their depth is the width above). Apart from the names' piece size."
+            value={p.border.pieceSize}
+            min={10}
+            max={60}
+            step={0.5}
+            format={(mm) => (p.ui.units === 'in' ? `${(mm / IN).toFixed(2)}″` : `${mm.toFixed(0)} mm`)}
+            onChange={(v) => update((q) => void (q.border.pieceSize = v))}
+          />
+          <PieceScatter border />
           <div class="muted small">
-            A corner piece at each corner, the sides cut across at about the piece size. It covers the cover’s outer {fmtLen(p.border.width)}; the tongues are bent
-            before it is glued on.
+            A corner piece at each corner, the sides cut across into pieces about {fmtLen(p.border.pieceSize)} long. It covers the cover’s outer {fmtLen(p.border.width)};
+            the tongues are bent before it is glued on.
           </div>
         </>
       )}

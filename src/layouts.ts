@@ -22,11 +22,11 @@ export function pieceBasis(p: Project): string {
   return JSON.stringify([p.names, p.font, p.tracking, p.letterEdits, p.arrangement, p.lineOverlap, p.slideNames, p.singleColor, piecing, p.proof, p.sizing, p.margins, p.frame.holes, borderBasis(p)]);
 }
 
-/** What the L4 border's pieces depend on beyond the names': its width, and the cover it runs round. */
+/** What the L4 border's pieces depend on beyond the names': its width and piece size, and the cover it runs round. */
 function borderBasis(p: Project): unknown {
   if (!p.border.on) return null;
   const { overhang, strip, crossbar, tongue } = p.frame;
-  return [p.border.width, overhang, strip, crossbar, tongue.tipGap, tongue.length, tongue.rootMargin];
+  return [p.border.width, p.border.pieceSize, overhang, strip, crossbar, tongue.tipGap, tongue.length, tongue.rootMargin];
 }
 
 /**

@@ -22,20 +22,37 @@ function tickStep(maxMm: number, inches: boolean): number {
   return step * unit;
 }
 
-/** Width × height of every piece's bounding box, with the average marked. */
-export function PieceScatter() {
+/**
+ * Width × height of every name piece's bounding box, with the average marked. With `border`, the L4
+ * border's pieces instead, as length along the side × depth across it (a corner piece's longer arm
+ * as its length), so the side pieces line up at the border width.
+ */
+export function PieceScatter({ border = false }: { border?: boolean }) {
   const d = design.value;
   const p = project.value;
   // step 2 plots the pieces as cut; later steps the final pieces
-  const pieces = (p.ui.step === 2 ? d?.seg?.pieces : d?.pieces) ?? [];
-  if (!d || !pieces.length) return null;
-  const hover = hoverPiece.value;
-  const dims = pieces.map((pc) => bboxOf([pc.shape]));
+  const all = (p.ui.step === 2 ? d?.seg?.pieces : d?.pieces) ?? [];
+  // indices into the design's pieces (hover and the views use those)
+  const idx = all.flatMap((pc, i) => (!!pc.border === border ? [i] : []));
+  if (!d || !idx.length) return null;
+  const pieces = idx.map((i) => all[i]);
+  const hover = idx.indexOf(hoverPiece.value);
+  const inner = d.border?.inner;
+  const dims = pieces.map((pc) => {
+    const b = bboxOf([pc.shape]);
+    if (!border || !inner) return b;
+    // a piece wholly above or below the window runs along x; wholly beside it, along y
+    const tb = b.y1 <= inner.y + 0.5 || b.y0 >= inner.y + inner.h - 0.5;
+    const lr = b.x1 <= inner.x + 0.5 || b.x0 >= inner.x + inner.w - 0.5;
+    const along = tb && !lr ? b.w : lr && !tb ? b.h : Math.max(b.w, b.h);
+    return { ...b, w: along, h: tb && !lr ? b.h : lr && !tb ? b.w : Math.min(b.w, b.h) };
+  });
   const n = dims.length;
   const avgW = dims.reduce((a, b) => a + b.w, 0) / n;
   const avgH = dims.reduce((a, b) => a + b.h, 0) / n;
   const inches = p.ui.units === 'in';
-  const top = Math.max(...dims.map((b) => Math.max(b.w, b.h)), p.piecing.pieceSize) * 1.08;
+  const target = border ? p.border.pieceSize : p.piecing.pieceSize;
+  const top = Math.max(...dims.map((b) => Math.max(b.w, b.h)), target) * 1.08;
   const step = tickStep(top, inches);
   const max = Math.ceil(top / step) * step;
   const sx = (mm: number) => PL + (mm / max) * SZ;
@@ -45,13 +62,19 @@ export function PieceScatter() {
   const tickLabel = (mm: number) => (inches ? `${+(mm / IN).toFixed(2)}` : `${Math.round(mm)}`);
   const unit = inches ? 'in' : 'mm';
   const hb = hover >= 0 ? dims[hover] : null;
+  const label = (i: number) => (border ? `Border piece ${i + 1}` : `Piece ${idx[i] + 1}`);
   const small = smallPieces(dims);
   // the pieces under the small-piece threshold lie in an L along the two axes
   const lim = Math.min(smallPieceMin.value, max);
   const smallZone = `M${sx(0)} ${sy(0)}H${sx(max)}V${sy(lim)}H${sx(lim)}V${sy(max)}H${sx(0)}Z`;
   return (
     <div class="scatter">
-      <svg viewBox={`0 0 ${VW} ${VH}`} width="100%" role="img" aria-label={`Width and height of ${n} pieces; average ${fmtLen(avgW)} × ${fmtLen(avgH)}`}>
+      <svg
+        viewBox={`0 0 ${VW} ${VH}`}
+        width="100%"
+        role="img"
+        aria-label={`${border ? 'Length and depth of the border’s' : 'Width and height of'} ${n} pieces; average ${fmtLen(avgW)} × ${fmtLen(avgH)}`}
+      >
         {/* grid and axes */}
         {ticks.map((t) => (
           <g class="grid">
@@ -66,7 +89,7 @@ export function PieceScatter() {
           </g>
         ))}
         <line class="diag" x1={sx(0)} y1={sy(0)} x2={sx(max)} y2={sy(max)}>
-          <title>Square pieces lie on this line</title>
+          <title>{border ? 'Pieces as long as they are deep lie on this line' : 'Square pieces lie on this line'}</title>
         </line>
         {showSmallPieces.value && (
           <path class="smallzone" d={smallZone} fill={SMALL_PIECE} stroke={SMALL_PIECE}>
@@ -75,10 +98,10 @@ export function PieceScatter() {
         )}
         <rect class="frame" x={PL} y={PT} width={SZ} height={SZ} />
         <text class="axis" x={PL + SZ / 2} y={VH - 4} text-anchor="middle">
-          width ({unit})
+          {border ? 'length along the side' : 'width'} ({unit})
         </text>
         <text class="axis" transform={`translate(10 ${PT + SZ / 2}) rotate(-90)`} text-anchor="middle">
-          height ({unit})
+          {border ? 'depth across' : 'height'} ({unit})
         </text>
         {/* average crosshair */}
         <g class="avg">
@@ -93,11 +116,11 @@ export function PieceScatter() {
             cy={sy(b.h)}
             r={hover === i ? 6 : 4}
             fill={stockColor(p, p.ui.step >= 4 ? pieces[i].color : '')}
-            onMouseEnter={() => (hoverPiece.value = i)}
+            onMouseEnter={() => (hoverPiece.value = idx[i])}
             onMouseLeave={() => (hoverPiece.value = -1)}
           >
             <title>
-              Piece {i + 1}: {fmtLen(b.w)} × {fmtLen(b.h)}
+              {label(i)}: {fmtLen(b.w)} × {fmtLen(b.h)}
             </title>
           </circle>
         ))}
@@ -111,15 +134,15 @@ export function PieceScatter() {
       <div class="muted small">
         {hb ? (
           <b>
-            Piece {hover + 1}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
+            {label(hover)}: {fmtLen(hb.w)} × {fmtLen(hb.h)}
           </b>
         ) : (
           <>
-            {n} pieces · <span class="avgkey">◆</span> average {fmtLen(avgW)} × {fmtLen(avgH)}
+            {n} {border ? 'border ' : ''}pieces · <span class="avgkey">◆</span> average {fmtLen(avgW)} × {fmtLen(avgH)}
           </>
         )}
       </div>
-      <SmallPiecesToggle count={showSmallPieces.value ? small.size : null} />
+      {!border && <SmallPiecesToggle count={showSmallPieces.value ? small.size : null} />}
     </div>
   );
 }
