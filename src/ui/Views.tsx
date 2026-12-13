@@ -226,6 +226,18 @@ function Regions(props: { d: Design; items: { shapes: Shape[]; color: string }[]
   );
 }
 
+/** The outer size of each layer's sheet: L1 backing, L2 frame (L1 plus the overhang each side), L3 cover. */
+function SheetSizes({ d }: { d: Design }) {
+  const l2 = bboxOf(part(d, 'L2'));
+  const dims = (w: number, h: number) => `${fmtLen(w)} × ${fmtLen(h)}`;
+  return (
+    <>
+      <span title="L1 backing">L1 {dims(d.W, d.H)}</span> · <span title="L2 frame: L1 plus the overhang on each side">L2 {dims(l2.w, l2.h)}</span> ·{' '}
+      <span title="L3 cover: past L2 by the strip each side, the crossbar on top and the tongue strip below">L3 {dims(d.coverSize.w, d.coverSize.h)}</span>
+    </>
+  );
+}
+
 /** Step 1: the names in their pocket, one colour per word. In "edit letters", drag a letter's nodes to reshape it. */
 export function WordsView() {
   const d = design.value!;
@@ -290,7 +302,7 @@ export function WordsView() {
           edit letters
         </label>
         <span class="muted">
-          {d.words.length} word{d.words.length === 1 ? '' : 's'} · L1 {fmtLen(d.W)} × {fmtLen(d.H)} · cap height {fmtLen(d.sil.capHeight)}
+          {d.words.length} word{d.words.length === 1 ? '' : 's'} · <SheetSizes d={d} /> · cap height {fmtLen(d.sil.capHeight)}
           {counts.live > 0 && ` · ${counts.live} letter${counts.live === 1 ? '' : 's'} edited`} · {status()}
         </span>
       </div>
