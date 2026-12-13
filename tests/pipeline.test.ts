@@ -4,7 +4,7 @@ import { defaultProject } from '../src/model';
 import { ALGORITHMS, computeDesign, exportFiles } from '../src/pipeline';
 import { betterScore, layoutScore, pieceBasis, stepBasis } from '../src/layouts';
 import ClipperLib from 'clipper-lib';
-import { difference, fromIPath, intersect, rect, SCALE, shapeArea, shapesArea, toIPath, transformShapes, union } from '../src/geom/clip';
+import { difference, fromIPath, intersect, rect, SCALE, shapeArea, shapesArea, shapesBBox, toIPath, transformShapes, union } from '../src/geom/clip';
 import { applyPlacement } from '../src/geom/nest';
 import type { Pt } from '../src/geom/types';
 
@@ -55,6 +55,29 @@ describe('pipeline', () => {
     expect(d.pieceResult).toBeNull();
     expect(d.pieces).toEqual([]);
     expect(d.nests).toEqual([]);
+  });
+
+  it('engraves bottom text in the strip below the body, between the tongues, mirrored to read from the back', async () => {
+    const p = defaultProject();
+    p.engrave = [{ text: 'L', size: 8, where: 'bottom' }];
+    const d = await computeDesign(p, () => {}, { stage: 1, fast: true });
+    const eng = d.partIndex['L3'].engrave;
+    expect(eng.length).toBeGreaterThan(0);
+    expect(d.text).toEqual(eng);
+    const b = shapesBBox(eng);
+    // in the overrun strip, centred
+    expect(b.minY).toBeGreaterThan(d.H);
+    expect(b.maxY).toBeLessThan(d.frame.cover.y + d.frame.cover.h);
+    expect((b.minX + b.maxX) / 2).toBeCloseTo(d.W / 2, 0);
+    // L3 is cut front face up and the text read from the back: an "L" has its stem on the right
+    const mid = (b.minX + b.maxX) / 2;
+    const half = (x0: number, x1: number) => shapesArea(intersect(eng, [rect(x0, b.minY, x1 - x0, b.maxY - b.minY)]));
+    expect(half(mid, b.maxX)).toBeGreaterThan(half(b.minX, mid));
+    expect(d.warnings.join(' ')).not.toMatch(/engraving/);
+    // a tongue in the middle of the strip runs into it
+    p.frame.tongue.count = 3;
+    const three = await computeDesign(p, () => {}, { stage: 1, fast: true });
+    expect(three.warnings.join(' ')).toMatch(/runs into a spring tongue/);
   });
 
   it('colours each word of a name on its own in step 1', async () => {
