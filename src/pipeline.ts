@@ -1,16 +1,17 @@
 // End-to-end design pipeline (pure apart from font fetching). Runs in a Web Worker; also used by tests.
-import { laidOutNames, layoutEdits, nameColors, type Arrangement, type Project, type Step } from './model';
+import { borderStock, laidOutNames, layoutEdits, nameColors, type Arrangement, type Project, type Step } from './model';
 import type { Pt, Shape } from './geom/types';
 import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/text';
 import { arrange, NOMINAL_EM, reshapeLetters, sizeAndPlace, type Silhouette } from './geom/layout';
 import { buildFrame, buildL2, scrapCuts, type FrameGeom, type Part } from './geom/frame';
 import { neckOf, type GapInfo } from './geom/gaps';
-import { makePieces, mergeSegments, minJointLen, rawPartition, segment, type PieceResult, type Progress } from './geom/piecing';
+import { makePieces, mergeSegments, minJointLen, rawPartition, segment, type PieceResult, type ProofReport, type Progress, type Segmentation } from './geom/piecing';
 import { colorPieces, minColors, type MinColors } from './geom/color';
 import { nest, applyPlacement, type NestResult } from './geom/nest';
-import { offset, shapeArea, shapesBBox, translateShapes, union } from './geom/clip';
+import { difference, intersect, offset, shapeArea, shapesArea, shapesBBox, translateShapes, union } from './geom/clip';
 import { svgDocument, type SvgItem } from './geom/svg';
 import { couponSvg } from './geom/coupon';
+import { borderGeom, insideBox, segmentBorder, type BorderGeom, type Box } from './geom/border';
 
 export const ARRANGEMENTS: Arrangement[] = ['center', 'left', 'right', 'stagger', 'cascade'];
 export const ALGORITHMS = ['stroke', 'letter', 'voronoi', 'grid'] as const;
@@ -19,6 +20,8 @@ export interface PieceView {
   shape: Shape;
   color: string; // stock id
   name: number;
+  /** a piece of the L4 border (these come after every piece of the names) */
+  border?: boolean;
 }
 
 /** Step 1: one coloured region per word. */
@@ -66,6 +69,8 @@ export type PieceSummary = Omit<PieceResult, 'raw' | 'pieces' | 'knobs' | 'cuts'
   neighbors: number[][];
   /** each piece's narrowest neck, for the hover readout and the thin-neck highlight */
   necks: PieceNeck[];
+  /** the L4 border's share of the pieces, knobs and joints (its cuts are proved among themselves), if it is on */
+  border: { pieces: number; knobs: number; joints: number } | null;
 };
 
 /**
@@ -93,6 +98,8 @@ export interface Design {
   frame: FrameGeom;
   /** parts of the L2 frame cut away because they would hang by a thin neck (left empty) */
   dropped: Shape[];
+  /** the L4 border band (glued round the cover's front), when it is on; its pieces are the last in `pieces` */
+  border: { ring: Shape; inner: Box; color: string } | null;
   /** gaps between letters: islands cut from L2 stock and glued into the pocket (parts G1, G2, …) */
   gaps: GapInfo[];
   partIndex: Record<string, Part>;
@@ -302,6 +309,23 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   const partIndex: Record<string, Part> = {};
   for (const part of frame.parts) partIndex[part.id] = part;
 
+  // L4 border: a band round the cover's front, pieced on its own; its pieces follow the names'
+  const bg = p.border.on ? borderGeom(p, frame.cover, l2.holeShapes, l2.holes, named.length) : null;
+  const border: BorderGeom | null = bg && typeof bg !== 'string' ? bg : null;
+  if (typeof bg === 'string') errors.push(bg);
+  else if (bg) {
+    if (!insideBox(shapesBBox(sil.shapes), bg.inner)) warnings.push('The L4 border hides part of the name: make the border narrower or the margins wider.');
+    if (engrave.length && !insideBox(shapesBBox(engrave), bg.inner)) warnings.push('The L4 border hides part of the engraving.');
+    const tight = bg.holes.filter((h) => shapesArea(difference(offset([h], p.piecing.minWall), [bg.ring])) > 1e-3).length;
+    if (tight) warnings.push(`${tight} hanging hole(s) come within ${p.piecing.minWall} mm (min wall) of an edge of the L4 border: move the holes or change the border width.`);
+  }
+  // the hanging holes go through the border pieces
+  const onPiece = (s: Shape, h: Shape) => shapesArea(intersect([s], [h])) > 1e-6;
+  const holed = (s: Shape): Shape => {
+    const hs = (border?.holes ?? []).filter((h) => onPiece(s, h));
+    return hs.length ? (difference([s], hs).sort((x, y) => shapeArea(y) - shapeArea(x))[0] ?? s) : s;
+  };
+
   const design: Design = {
     stage,
     approx: !!sil.approx,
@@ -312,6 +336,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     words,
     frame,
     dropped: l2.dropped,
+    border: border && { ring: border.ring, inner: border.inner, color: borderStock(p) },
     gaps: l2.gaps,
     partIndex,
     coverSize: { w: frame.cover.w, h: frame.cover.h },
@@ -337,27 +362,26 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   const voidKey = [...voids, ...walls].map((v) => [Math.round(shapeArea(v)), shapesBBox([v])]);
   const silKey = JSON.stringify([sil.shapes.length, sil.W, sil.H, shapesBBox(sil.shapes), p.names, p.font, p.tracking, p.arrangement, p.lineOverlap, p.slideNames, p.sizing, p.margins, voidKey, editsKey(p)]);
   const { algorithm, seed, pieceSize, splitWords, minNeck } = p.piecing;
-  const segKey = JSON.stringify([silKey, algorithm, seed, pieceSize, splitWords, minNeck, p.singleColor]);
+  const nameSegKey = JSON.stringify([silKey, algorithm, seed, pieceSize, splitWords, minNeck, p.singleColor]);
+  const bKey = border ? JSON.stringify([border.cover, border.width, border.pins, p.frame.holes.dia, seed, pieceSize, p.piecing.minWall]) : '';
+  // the border joins the key only when it is on, so hand merges made without it still apply
+  const segKey = border ? JSON.stringify([nameSegKey, bKey]) : nameSegKey;
   progress('Cutting into pieces', 0);
-  const cut = cached(`seg|${segKey}`, () => segment(sil, p));
+  const cut = cached(`seg|${nameSegKey}`, () => segment(sil, p));
+  const bCut = border ? cached(`bseg|${bKey}`, () => segmentBorder(border, pieceSize, seed, p.piecing.minWall, p.frame.holes.dia / 2)) : null;
   const cutKey = hash(segKey);
   const pairs = p.piecing.mergeKey === cutKey ? p.piecing.merges : [];
-  const hand = cached(`segm|${segKey}|${JSON.stringify(pairs)}`, () => mergeSegments(cut, sil, pairs, p.singleColor));
+  // hand merges index the cut pieces, the border's after the names'; none joins a name to the border
+  const nCut = cut.raw.length;
+  const namePairs = pairs.filter(([a, b]) => a < nCut && b < nCut);
+  const borderPairs = pairs.filter(([a, b]) => a >= nCut && b >= nCut).map(([a, b]) => [a - nCut, b - nCut] as [number, number]);
+  const hand = cached(`segm|${nameSegKey}|${JSON.stringify(namePairs)}`, () => mergeSegments(cut, sil, namePairs, p.singleColor));
+  const bHand = border && bCut ? cached(`bsegm|${bKey}|${JSON.stringify(borderPairs)}`, () => mergeSegments(bCut, border.sil, borderPairs)) : null;
   const seg = hand.seg;
-  const segEdges = seg.adj.joints.map((j) => [j.a, j.b] as [number, number]);
-  const neighbors: number[][] = seg.raw.map(() => []);
-  for (const [a, b] of segEdges) if (!neighbors[a].includes(b)) (neighbors[a].push(b), neighbors[b].push(a));
-  design.seg = {
-    // colours come in step 4
-    pieces: seg.raw.map((s, i) => ({ shape: s, color: '', name: seg.name[i] })),
-    jointCount: segEdges.length,
-    neighbors,
-    members: hand.members,
-    seams: hand.members.filter((g) => g.length > 1).flatMap((g) => g.map((i) => cut.raw[i])),
-    key: cutKey,
-    merged: hand.applied,
-    joints: seg.adj.joints.map((j) => ({ length: j.length, pts: j.pts })),
-  };
+  design.seg = segView([
+    { hand, cut, border: false },
+    ...(bHand && bCut ? [{ hand: bHand, cut: bCut, border: true }] : []),
+  ], cutKey, holed);
   design.algorithmThumbs = ALGORITHMS.map((alg) => ({
     alg,
     pieces: cached(`thumb|${alg}|${silKey}|${seed}|${pieceSize}|${splitWords}`, () => rawPartition(sil, p, seed, alg).raw),
@@ -366,9 +390,35 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
 
   // ---------- step 3: connectors ----------
   const pieceKey = JSON.stringify([segKey, pairs, p.piecing, p.proof]);
-  const pr = cached(`pieces|${pieceKey}`, () => makePieces(sil, p, progress, seg));
+  // the names and the border are cached apart, so changing one leaves the other's connectors alone
+  const { merges: _merges, mergeKey: _mergeKey, ...knobOpts } = p.piecing;
+  const pr = cached(`pieces|${JSON.stringify([nameSegKey, namePairs, knobOpts, p.proof])}`, () => makePieces(sil, p, progress, seg));
   errors.push(...pr.errors);
   warnings.push(...pr.warnings);
+  const bpr =
+    border && bHand ? cached(`bpieces|${JSON.stringify([bKey, borderPairs, knobOpts, p.proof])}`, () => makePieces(border.sil, p, (st, f) => progress(`Border: ${st}`, f), bHand.seg)) : null;
+  // the border is glued down, so the lock rule (which it passes anyway: both its edges are walls) is not its concern
+  const borderErr = (bpr?.errors ?? []).filter((e) => !e.startsWith('Lock rule')).map((e) => `L4 border: ${e}`);
+  errors.push(...borderErr);
+  warnings.push(...(bpr?.warnings ?? []).map((w) => `L4 border: ${w}`));
+  const bPieces = bpr ? bpr.pieces.map(holed) : [];
+  if (bpr) {
+    const crossed = border!.holes.filter((h) => bpr.pieces.filter((s) => onPiece(s, h)).length > 1).length;
+    if (crossed) warnings.push(`${crossed} hanging hole(s) cross a cut between L4 border pieces: Try again, or re-roll the pieces.`);
+  }
+  if (bpr) {
+    // the border pieces' outlines, engraved on L3 (its back face, mirrored, like the text) to glue them by
+    const L3 = partIndex['L3'];
+    const lines = cached(`boutline|${JSON.stringify([bKey, borderPairs, knobOpts, p.proof, p.frame, sil.W])}`, () =>
+      borderOutline(bpr.pieces, L3.region, sil.W),
+    );
+    const withLines: Part = { ...L3, engrave: [...L3.engrave, ...lines] };
+    frame.parts[frame.parts.indexOf(L3)] = withLines;
+    partIndex['L3'] = withLines;
+  }
+  const nP = pr.pieces.length;
+  const allPieces = [...pr.pieces, ...bPieces];
+  const allName = [...pr.name, ...(bpr?.name ?? [])];
   // Merges grow pieces: say so, per name, when its pieces came out much larger than asked for
   // (here, not in the cached piece result, so the sizes follow the current units).
   const len = (mm: number) => (p.ui.units === 'in' ? `${(mm / 25.4).toFixed(2)}″` : `${mm.toFixed(0)} mm`);
@@ -383,40 +433,45 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
       `Pieces came out larger than the piece size asks for (average ${coarse.join(', ')}): joints that got no provably unique locking knob were merged. Short joints allow only a few cuts that differ by the false-fit tolerance τ = ${p.proof.tau} mm, so small pieces run out of them; a lower τ, larger pieces or a bolder font leaves more.`,
     );
 
+  // the names' joints (the border's touch no name, and take one colour)
   const edges = pr.joints.map((j) => [j.a, j.b] as [number, number]);
-  const adjacent: number[][] = pr.pieces.map(() => []);
-  for (const [a, b] of edges) if (a !== b && !adjacent[a].includes(b)) (adjacent[a].push(b), adjacent[b].push(a));
-  design.pieces = pr.pieces.map((s, i) => ({ shape: s, color: '', name: pr.name[i] }));
+  const bEdges = (bpr?.joints ?? []).map((j) => [j.a + nP, j.b + nP] as [number, number]);
+  const adjacent: number[][] = allPieces.map(() => []);
+  for (const [a, b] of [...edges, ...bEdges]) if (a !== b && !adjacent[a].includes(b)) (adjacent[a].push(b), adjacent[b].push(a));
+  design.pieces = allPieces.map((s, i) => ({ shape: s, color: '', name: allName[i], ...(i >= nP ? { border: true } : {}) }));
   design.pieceKey = hash(pieceKey);
   const minJoint = minJointLen({ minNeck: p.piecing.minNeck, minWall: p.piecing.minWall, lockMargin: p.piecing.lockMargin });
   progress('Measuring necks', 0);
   const necks = cached(`necks|${pieceKey}`, () =>
-    pr.pieces.map((s, i): PieceNeck => {
-      progress('Measuring necks', i / pr.pieces.length);
+    allPieces.map((s, i): PieceNeck => {
+      progress('Measuring necks', i / allPieces.length);
       const n = neckOf(s);
       return { neck: n.neck, at: n.neckAt };
     }),
   );
+  const runs = bpr ? [pr, bpr] : [pr];
   design.pieceResult = {
-    name: pr.name,
+    name: allName,
     lock: pr.lock,
-    proof: pr.proof,
-    errors: pr.errors,
-    warnings: pr.warnings,
-    jointCount: edges.length,
-    premerge: pr.premerge,
-    failedCuts: pr.failedJoints.map((id) => pr.cuts[id]),
-    plainCuts: pr.joints.filter((j) => !pr.knobs[j.id] && !pr.failedJoints.includes(j.id) && pr.cuts[j.id]).map((j) => pr.cuts[j.id]),
+    proof: bpr ? addProof(pr.proof, bpr.proof) : pr.proof,
+    errors: [...pr.errors, ...borderErr],
+    warnings: [...pr.warnings, ...(bpr?.warnings ?? [])],
+    jointCount: edges.length + bEdges.length,
+    premerge: runs.flatMap((r) => r.premerge),
+    failedCuts: runs.flatMap((r) => r.failedJoints.map((id) => r.cuts[id])),
+    plainCuts: runs.flatMap((r) => r.joints.filter((j) => !r.knobs[j.id] && !r.failedJoints.includes(j.id) && r.cuts[j.id]).map((j) => r.cuts[j.id])),
     lockCuts: pr.lock.knobless.map((id) => pr.cuts[id]),
     minJoint,
-    shortCuts: pr.joints.filter((j) => j.length < minJoint && pr.cuts[j.id]).map((j) => pr.cuts[j.id]),
+    shortCuts: runs.flatMap((r) => r.joints.filter((j) => j.length < minJoint && r.cuts[j.id]).map((j) => r.cuts[j.id])),
     neighbors: adjacent,
     necks,
+    border: bpr && { pieces: bpr.pieces.length, knobs: bpr.proof.knobs, joints: bpr.joints.length },
   };
   if (stage === 3) return done();
 
   // ---------- step 4: colours ----------
-  const overrides = p.colors.overrideKey === hash(pieceKey) ? p.colors.overrides : {};
+  // hand colours apply to the names' pieces; the border is all its own colour
+  const overrides = p.colors.overrideKey === hash(pieceKey) ? Object.fromEntries(Object.entries(p.colors.overrides).filter(([k]) => Number(k) < nP)) : {};
   const col = p.singleColor
     ? colorNames(pr.name, edges, palette, p.colors.seed, overrides, offers)
     : { ...colorPieces(pr.pieces.length, edges, palette, p.colors.seed, overrides, pr.name.map((k) => offers[k] ?? palette)), shared: [] as [number, number][] };
@@ -444,7 +499,17 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
             ? ` This layout needs ${need.k} piece colours; tick more in step 4 for ${few.join(', ')}.`
             : ''),
     );
-  design.pieces.forEach((pc, i) => (pc.color = col.colors[i]));
+  const bColor = borderStock(p);
+  const colors = [...col.colors, ...bPieces.map(() => bColor)];
+  design.pieces.forEach((pc, i) => (pc.color = colors[i]));
+  if (bpr) {
+    const st = p.materials.stock.find((s) => s.id === bColor);
+    if (!st) errors.push('No stock sheet is chosen for the L4 border (step 4).');
+    else if (col.colors.includes(bColor))
+      warnings.push(
+        `The L4 border's colour (${st.name}) is also used by pieces of the names: the border's cuts were proved unique among themselves, not against the names', so a border piece could fit a name piece of that colour. Give the border a colour of its own in step 4.`,
+      );
+  }
   design.colorConflicts = col.conflicts;
   design.minColors = need;
   if (stage === 4) return done();
@@ -464,10 +529,10 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     ),
   );
   const parts: Part[] = frame.parts.map((pt) => (pt.id === 'L2' ? { ...pt, inner } : pt));
-  pr.pieces.forEach((s, i) => {
+  allPieces.forEach((s, i) => {
     parts.push({
       id: `P${i + 1}`,
-      label: `Piece ${i + 1}`,
+      label: i < nP ? `Piece ${i + 1}` : `Border piece ${i + 1}`,
       role: 'piece',
       piece: i,
       region: offset([s], -p.fit.pieceGap / 2),
@@ -489,11 +554,11 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
 
   // nesting per stock
   progress('Nesting parts on sheets', 0);
-  const nests = cached(`nest|${pieceKey}|${JSON.stringify([col.colors, p.fit, p.materials, p.frame, p.engrave, sil.W, sil.H])}`, () => {
+  const nests = cached(`nest|${pieceKey}|${JSON.stringify([colors, p.fit, p.materials, p.frame, p.engrave, sil.W, sil.H])}`, () => {
     const byStock = new Map<string, Part[]>();
     for (const part of parts) {
       if (part.within) continue; // cut in place inside another part
-      const sid = part.role === 'piece' ? col.colors[part.piece!] : a[(part.role === 'gap' ? 'L2' : part.role) as keyof typeof a];
+      const sid = part.role === 'piece' ? colors[part.piece!] : a[(part.role === 'gap' ? 'L2' : part.role) as keyof typeof a];
       if (!sid) continue;
       if (!byStock.has(sid)) byStock.set(sid, []);
       byStock.get(sid)!.push(part);
@@ -521,6 +586,66 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   for (const part of parts) partIndex[part.id] = part;
   design.nests = nests;
   return done();
+}
+
+/** Step 2's view of the cut pieces: the names' run, then the border's, numbered on from it. */
+function segView(runs: { hand: { seg: Segmentation; members: number[][]; applied: number }; cut: Segmentation; border: boolean }[], key: string, holed: (s: Shape) => Shape): SegView {
+  const v: SegView = { pieces: [], jointCount: 0, neighbors: [], members: [], seams: [], key, merged: 0, joints: [] };
+  let off = 0,
+    cutOff = 0;
+  for (const { hand, cut, border } of runs) {
+    const sg = hand.seg;
+    const nb: number[][] = sg.raw.map(() => []);
+    for (const j of sg.adj.joints) if (!nb[j.a].includes(j.b)) (nb[j.a].push(j.b), nb[j.b].push(j.a));
+    v.pieces.push(...sg.raw.map((shape, i) => ({ shape: border ? holed(shape) : shape, color: '', name: sg.name[i], ...(border ? { border: true } : {}) })));
+    v.neighbors.push(...nb.map((l) => l.map((k) => k + off)));
+    v.members.push(...hand.members.map((g) => g.map((k) => k + cutOff)));
+    v.seams.push(...hand.members.filter((g) => g.length > 1).flatMap((g) => g.map((i) => cut.raw[i])));
+    v.jointCount += sg.adj.joints.length;
+    v.merged += hand.applied;
+    v.joints.push(...sg.adj.joints.map((j) => ({ length: j.length, pts: j.pts })));
+    off += sg.raw.length;
+    cutOff += cut.raw.length;
+  }
+  return v;
+}
+
+/** Width of the engraved line along each L4 border piece's outline (mm). */
+export const BORDER_LINE = 0.4;
+
+/**
+ * The outlines of the border's pieces as thin engrave regions on L3, mirrored for its back face
+ * (about x = W/2, like the text). They stop 1 mm short of L3's own cut edges, where a line adds nothing.
+ */
+function borderOutline(pieces: Shape[], l3: Shape[], W: number): Shape[] {
+  const h = BORDER_LINE / 2;
+  const bands = pieces.flatMap((s) => {
+    const o: Shape = { outer: s.outer, holes: [] };
+    return difference(offset([o], h), offset([o], -h));
+  });
+  const lines = intersect(union(bands), offset(l3, -1));
+  return lines.map((sh) => ({ outer: sh.outer.map((q) => ({ x: W - q.x, y: q.y })), holes: sh.holes.map((r) => r.map((q) => ({ x: W - q.x, y: q.y }))) }));
+}
+
+/** The names' certificate and the border's, added up. */
+function addProof(a: ProofReport, b: ProofReport): ProofReport {
+  const sum = (k: 'knobs' | 'jointPairs' | 'jointByInvariant' | 'jointByBnb' | 'chiralChecked' | 'evals' | 'redraws' | 'ms' | 'merges') => a[k] + b[k];
+  return {
+    ...a,
+    ok: a.ok && b.ok,
+    knobs: sum('knobs'),
+    jointPairs: sum('jointPairs'),
+    jointByInvariant: sum('jointByInvariant'),
+    jointByBnb: sum('jointByBnb'),
+    chiralChecked: sum('chiralChecked'),
+    evals: sum('evals'),
+    redraws: sum('redraws'),
+    ms: sum('ms'),
+    merges: sum('merges'),
+    failures: [...a.failures, ...b.failures],
+    softContacts: (a.softContacts ?? 0) + (b.softContacts ?? 0),
+    rejects: { geometry: a.rejects.geometry + b.rejects.geometry, chiral: a.rejects.chiral + b.rejects.chiral, border: a.rejects.border + b.rejects.border },
+  };
 }
 
 export function hash(s: string): string {

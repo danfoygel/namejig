@@ -8,7 +8,7 @@ import { Thumb } from './svg';
 import { SHORT_JOINT, THIN_NECK } from './Views';
 import { PieceScatter } from './PieceScatter';
 import { editCounts } from './LetterEditor';
-import { laidOutNames, nameColors, type Algorithm, type Arrangement, type Project, type SizingMode, type Step, type Stock } from '../model';
+import { borderStock, laidOutNames, nameColors, type Algorithm, type Arrangement, type Project, type SizingMode, type Step, type Stock } from '../model';
 
 const IN = 25.4;
 const ALG_LABEL: Record<string, string> = { stroke: 'Stroke-following', letter: 'Per letter', voronoi: 'Voronoi', grid: 'Grid' };
@@ -291,6 +291,7 @@ function PiecesStep() {
         </div>
         <div class="muted small">Re-roll for another cut with the same settings. These are the pieces step 3 puts connectors on.</div>
       </Section>
+      <BorderControls />
       <Section title="Joints & knobs" open>
         <div class="muted small">Knobs go on in step 3. With min neck (step 1), these set how long a joint must be to take one.</div>
         <KnobLimits />
@@ -349,6 +350,51 @@ function offerColour(q: Project, id: string, n: number, on: boolean) {
   }
 }
 
+/** Step 2: the L4 border (on or off, and how wide). */
+function BorderControls() {
+  const p = project.value;
+  return (
+    <Section title="L4 border" open>
+      <label class="field check" title="A frame of jigsaw pieces glued round the front of the cover (a fourth layer), its outer edge flush with the cover's. It is cut at the piece size above, all in one colour (step 4), with the hanging holes through its corner pieces.">
+        <input type="checkbox" checked={p.border.on} onChange={() => update((q) => void (q.border.on = !q.border.on))} />
+        Jigsaw border on the cover
+      </label>
+      {p.border.on && (
+        <>
+          <Len label="Width" value={p.border.width} min={8} onChange={(v) => update((q) => void (q.border.width = v))} title="How wide the border is, in from the cover's outer edge. It covers the margins of the clear frame behind it." />
+          <div class="muted small">
+            A corner piece at each corner, the sides cut across at about the piece size. It covers the cover’s outer {fmtLen(p.border.width)}; the tongues are bent
+            before it is glued on.
+          </div>
+        </>
+      )}
+    </Section>
+  );
+}
+
+/** Step 4: the sheet the L4 border is cut from. */
+function BorderColour() {
+  const p = project.value;
+  const d = design.value;
+  const cur = borderStock(p);
+  // colours the names' pieces wear: the border's own colour is what tells its pieces apart
+  const named = new Set(coloured(d) ? d.pieces.filter((pc) => !pc.border).map((pc) => pc.color) : []);
+  return (
+    <Section title="L4 border colour" open>
+      <Select
+        label="Sheet"
+        value={cur}
+        options={p.materials.stock.map((s) => ({ value: s.id, label: `${s.name}${named.has(s.id) ? ' (also on the names)' : ''}` }))}
+        onChange={(v) => update((q) => void (q.border.color = v))}
+      />
+      <div class="muted small">
+        Every border piece is cut from this sheet, and the names don’t use it (its cuts are proved unique among themselves only, so its colour is what tells its pieces apart). Click a
+        border piece in the view to step through the colours.
+      </div>
+    </Section>
+  );
+}
+
 function ColoursStep() {
   const p = project.value;
   const d = design.value;
@@ -388,14 +434,23 @@ function ColoursStep() {
             {tinted.map(({ s, i }) => (
               <tr class={s.forPieces ? '' : 'off'}>
                 {names.map((n, k) => {
-                  const on = s.forPieces && !p.colors.off[n]?.includes(s.id);
+                  // the border's colour is its own: the names don't wear it (unless they have no other)
+                  const forBorder = s.forPieces && !nameColors(p, n).includes(s.id) && p.border.on && s.id === borderStock(p);
+                  const on = s.forPieces && !forBorder && !p.colors.off[n]?.includes(s.id);
                   const label = p.names[n].text.trim();
                   return (
                     <td class="check">
                       <input
                         type="checkbox"
-                        title={multi ? `Use ${s.name} for ${label}${on && ok ? ` (${usedBy.get(`${k}|${s.id}`) ?? 0} pc)` : ''}` : 'Use for pieces'}
+                        title={
+                          forBorder
+                            ? `${s.name} is the L4 border's colour, so the names don't use it`
+                            : multi
+                              ? `Use ${s.name} for ${label}${on && ok ? ` (${usedBy.get(`${k}|${s.id}`) ?? 0} pc)` : ''}`
+                              : 'Use for pieces'
+                        }
                         checked={on}
+                        disabled={forBorder}
                         onChange={() => update((q) => offerColour(q, s.id, n, !on))}
                       />
                     </td>
@@ -427,6 +482,7 @@ function ColoursStep() {
           + Colour
         </button>
       </Section>
+      {p.border.on && <BorderColour />}
       <Section title="Colouring" open>
         {ok && <MinColorsNote />}
         <div class="row">

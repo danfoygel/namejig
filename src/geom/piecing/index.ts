@@ -356,7 +356,9 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   lap('partition');
   const base = new Rng((p.piecing.seed + v * 7) * 104729 + 3);
   let merges = 0;
-  let r = placeAllProved(adj, raw, lim, p.proof.tau, base, 0, (st, f) => progress(st + label, f), seam, scope);
+  // cuts keep min wall from the keep-out rings (hanging holes through the border) as from any edge
+  const keepOut = (sil.keepOut ?? []).flatMap((s) => [s.outer, ...s.holes]);
+  let r = placeAllProved(adj, raw, lim, p.proof.tau, base, 0, (st, f) => progress(st + label, f), seam, scope, keepOut);
   lap('knobs');
   let bad = unresolved(r, adj, raw, softJoint);
   while (bad.length && merges < MAX_MERGES) {
@@ -366,7 +368,7 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
     merges++;
     adj = repair({ raw, name, unit, split, single }, sil, p, stuck);
     lap('repair');
-    r = placeAllProved(adj, raw, lim, p.proof.tau, base, merges, (st, f) => progress(st + label, f), seam, scope);
+    r = placeAllProved(adj, raw, lim, p.proof.tau, base, merges, (st, f) => progress(st + label, f), seam, scope, keepOut);
     lap('knobs');
     bad = unresolved(r, adj, raw, softJoint);
     if (bad.length >= prev.bad.length) {
@@ -499,7 +501,7 @@ interface Accepted {
  * Remaining joints get a gently bowed edge with no tab (they are not fits, so they need no proof).
  * Joints for which `noKnob` holds (cuts between words) get only the bowed edge.
  * `scope` (single colour mode) gives the names either side of a joint: a cut is then proved only
- * against the cuts that share one of its names.
+ * against the cuts that share one of its names. Cuts keep clear of the `keepOut` rings as of any edge.
  */
 function placeAllProved(
   adj: Adjacency,
@@ -511,11 +513,12 @@ function placeAllProved(
   progress: Progress,
   noKnob: (j: Joint) => boolean = () => false,
   scope?: (j: Joint) => number[],
+  keepOut: Pt[][] = [],
 ): { knobs: (Knob | null)[]; cuts: Pt[][]; failed: Joint[]; proof: ProofReport } {
   const rep = emptyProof(tau);
   const stats = { evals: 0 };
   const knobs: (Knob | null)[] = adj.joints.map(() => null);
-  const ctx = new CutContext(adj, raw, lim);
+  const ctx = new CutContext(adj, raw, lim, keepOut);
   const accepted: Accepted[] = [];
   const failed: Joint[] = [];
   const minJ = minJointLen(lim);

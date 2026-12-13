@@ -18,6 +18,7 @@ Example numbers are from the original design (W = 10").
 | **L3 cover** | clear | (W + 2·o + 2·s) × (H + crossbar + overrun) | `s` = default 0.25" → 11". Mirrored text engraved on its **back** face. |
 | **L3b strips** | clear, thickness = L2 | side strips `s` wide + top crossbar | Glued under L3. Flank L2. |
 | **L3c strips** | clear, thickness = L1 | side strips `s + o` wide (0.5") + top crossbar | Glued under L3b. Flank L1; the inner `o` is a lip that hooks under L2's overhang → T-slot. |
+| **L4 border** (optional) | one tinted colour | a band `b` wide (default 1") round L3's outline | Jigsaw pieces glued to L3's **front** face, outer edge flush with the cover's. It covers the margins of the clear frame and the tongues (which are bent before it goes on). Its piece outlines are engraved on L3 to place them by. See §3, L4 border. |
 
 **Assembly / lock.**
 1. L1+L2 (glued) slide into the cover's T-slot from the bottom until the top edges hit the 3b/3c crossbar (stop).
@@ -26,7 +27,7 @@ Example numbers are from the original design (W = 10").
 4. Tabs are **U-cut tongues** inside L3 near its bottom edge, which keeps the cover's outer edge clean. Tab parameters: count, width, length, slot (cut) width, overrun.
 5. The **bend line** across each tongue's root is a **light score** (low-power engrave/line pass) that guides the heat-bend.
 
-**Hanging.** Two holes, one at each **top corner** of the body, through **all** layers (L3 + L2 + L1). They sit below the crossbar and inboard of the L2 overhang, so they never hit the side strips. Diameter and inset are settings, and the name must stay clear of them. While it hangs, the cord pins the assembly closed.
+**Hanging.** Two holes, one at each **top corner** of the body, through **all** layers (L4 + L3 + L2 + L1). They sit below the crossbar and inboard of the L2 overhang, so they never hit the side strips. Diameter and inset are settings, and the name must stay clear of them. While it hangs, the cord pins the assembly closed.
 
 **Islands.**
 - **Counters** (inside O, A, e, g…): empty space. The pieces must be designed to **interlock so that none can slide into a counter** (see "Lock rule" in §3). L2's cut list still cuts each counter out (with the pocket clearance all round), so the scrap the pocket leaves comes away shaped like the letters and can be used for something else.
@@ -39,9 +40,9 @@ Example numbers are from the original design (W = 10").
 The design is built in five explicit steps, walked in order with **Next** / **Back** (a stepper in the header shows where I am). Each step decides something, and the later steps build on it: changing a step's settings closes the steps after it until I walk forward again. Each step computes only as far as it needs, so the early steps are quick.
 
 - **Step 1 · Names & font**: names, single colour mode, arrangement, font, tracking, min neck, size and margins (items 1–4 below). Each word is shown in its own colour (each name, in single colour mode); nothing is cut into pieces yet. A quick estimate of the welds shows at once, and the exact layout replaces it a moment later.
-- **Step 2 · Pieces**: the piecing algorithm, piece size, seed and whether pieces stay within words (item 5). Pieces are shown with straight cuts and no connectors, and can be merged by hand. These are exactly the pieces step 3 starts from.
+- **Step 2 · Pieces**: the piecing algorithm, piece size, seed and whether pieces stay within words (item 5), and the L4 border (on/off, width). Pieces are shown with straight cuts and no connectors, and can be merged by hand. These are exactly the pieces step 3 starts from.
 - **Step 3 · Connectors**: knobs on the step-2 pieces, the uniqueness proof and the lock rule (§3), with the knob settings (min wall, lock margin, τ) and **Try again**. Joints that get no unique knob merge their pieces (the repair loop); the view shows which. Pieces are uncoloured in steps 2 and 3.
-- **Step 4 · Colours**: which tinted sheets are on offer (colour, name, on/off, pieces per colour), the automatic colouring and re-colour, and clicking a piece to change its colour (item 6), with the fewest colours the layout needs and a highlight of touching pieces that share one. A suncatcher preview shows the result in light.
+- **Step 4 · Colours**: which tinted sheets are on offer (colour, name, on/off, pieces per colour), the L4 border's colour, the automatic colouring and re-colour, and clicking a piece to change its colour (item 6), with the fewest colours the layout needs and a highlight of touching pieces that share one. A suncatcher preview shows the result in light.
 - **Step 5 · Frame & export**: frame, cover, fit, materials (sheet sizes, thickness, counts), engraving, the previews and export (items 7–9).
 
 1. **Names**: a list of one or more names. Multiple names are **merged** into one connected shape (touching or overlapping). The tool generates several arrangement candidates (stacked/centered with overlap, staggered, offset…) and I pick one. Line overlap and offset are adjustable.
@@ -110,6 +111,18 @@ Rules for all algorithms:
 - **Try again.** A button (step 3) draws the connectors again on the same step-2 pieces in the background and switches to the new attempt only if it is strictly better: fewer joints without a unique knob, then fewer pieces that can move (Lock rule, §3). It never re-cuts the pieces: that is step 2's re-roll. The attempt number is saved with the project, so results are reproducible; changing anything the pieces depend on goes back to attempt 1.
 - When a name's pieces come out much larger than its piece size (average √area over 1.4 × the size), a warning gives the size they came out at.
 - **Soft contacts.** A joint shorter than 1.5 × minJoint that gets no provably unique knob may stay knobless, but only if the lock rule still holds without it. The certificate reports how many there are.
+
+### L4 border
+
+An optional frame of jigsaw pieces, `b` wide (a setting), glued round the front of the cover with its outer edge flush with L3's outline, so it runs over the crossbar, the strips and the tongue overrun. It is one more layer, in one colour of its own.
+
+- **Pieces.** A corner piece (`b` square) at each corner, and each side cut straight across into pieces of about the names' piece size (area ≈ size², so each is about size²/`b` long), the cuts jittered by the step-2 seed. Step 3 turns every cut into a classic jigsaw edge with a knob, exactly as for the names. Pieces can be merged by hand in step 2, but never with a name's piece.
+- **Hanging holes** go through the border. A corner piece grows along its side until no cut passes within (hole radius + min wall + 2.5 mm) of a hole, a side cut steps round one, and in step 3 every bow and knob keeps min wall from the holes as from any edge. A warning names any hole that still meets a cut, or that comes within min wall of the band's edge.
+- **Proof.** Its cuts are proved unique among themselves (any rotation, translation or flip), not against the names' cuts: its colour tells its pieces apart. So the names don't use the border's colour (it is greyed out for them in step 4) unless a name has no other ticked, which is warned about. The certificate counts the border's pieces and knobs.
+- **Lock rule.** The border is glued down, so both its edges count as walls and the lock rule is about the names.
+- **Colour.** Chosen in step 4 (default: the last piece colour); clicking a border piece steps it through the tinted sheets.
+- **Glue lines.** The outline of every border piece is engraved on L3 as a 0.4 mm line, on its back face and mirrored like the text, so it shows through the clear cover where each piece goes. The lines stop 1 mm short of L3's own cut edges (outline, tongue slots, holes). The cut-sheet view shows engraving and score lines.
+- Warnings when the band hides part of the name or of the engraving (the band covers the frame's margins; widen them or narrow the border).
 
 ### Lock rule (no piece can move into a counter)
 
@@ -187,7 +200,7 @@ Internal math in mm (×1000 integer scale for Clipper). The UI shows inches by d
 
 - **One SVG per physical sheet**, grouped by material + thickness + color:
   - clear sheet(s): L1, L2, L3, 3b strips, 3c strips;
-  - one sheet set per piece color.
+  - one sheet set per piece color (the L4 border's pieces are on its colour's sheets).
 - **Materials panel** (page inputs, saved with the project):
   - laser bed size;
   - a stock list of sheets: color (clear or a named tint), width × height, and **measured thickness**.

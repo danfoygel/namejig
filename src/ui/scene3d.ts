@@ -220,7 +220,7 @@ export function createScene(host: HTMLElement, init: SceneOpts): AcrylicScene {
       return g;
     };
 
-    // back: L1 + 3c strips; middle: L2 + pieces + 3b strips; front: L3 cover
+    // back: L1 + 3c strips; middle: L2 + pieces + 3b strips; front: L3 cover; on top of it, the L4 border
     const back = layer(0, -1);
     back.add(clearSlab(part('L1'), t1, 1));
     for (const id of ['s3c-left', 's3c-right', 's3c-top']) back.add(clearSlab(part(id), t1, 1));
@@ -229,13 +229,12 @@ export function createScene(host: HTMLElement, init: SceneOpts): AcrylicScene {
     // the L2 frame and the gaps between letters glued into its pocket
     mid.add(clearSlab([...part('L2'), ...d.gaps.map((g) => g.shape)], t2, 2));
     for (const id of ['s3b-left', 's3b-right', 's3b-top']) mid.add(clearSlab(part(id), t2, 2));
-    for (const pc of d.pieces) {
+    const pieceSlab = (pc: Design['pieces'][number], t: number) => {
       const st = stock(pc.color);
       const hex = !st || st.clear ? '#dfeaf0' : st.color;
-      const geo = track(slab([pc.shape], st?.thickness ?? t2, bevel));
-      const mesh = new THREE.Mesh(geo, pieceMat(hex));
-      mid.add(mesh);
-    }
+      return new THREE.Mesh(track(slab([pc.shape], st?.thickness ?? t, bevel)), pieceMat(hex));
+    };
+    for (const pc of d.pieces) if (!pc.border) mid.add(pieceSlab(pc, t2));
 
     const front = layer(t1 + t2, 1);
     front.add(clearSlab(part('L3'), t3, 3));
@@ -252,6 +251,12 @@ export function createScene(host: HTMLElement, init: SceneOpts): AcrylicScene {
       m.position.z = 0.05;
       m.renderOrder = 4;
       front.add(m);
+    }
+    const band = d.pieces.filter((pc) => pc.border);
+    const t4 = band.length ? th(band[0].color) : 0;
+    if (band.length) {
+      const l4 = layer(t1 + t2 + t3, 2);
+      for (const pc of band) l4.add(pieceSlab(pc, t4));
     }
 
     // hanging cord from the two holes up to a point above the cover
@@ -270,7 +275,7 @@ export function createScene(host: HTMLElement, init: SceneOpts): AcrylicScene {
     }
 
     // centre the assembly on the origin so it orbits about its middle
-    const tz = t1 + t2 + t3;
+    const tz = t1 + t2 + t3 + t4;
     root.position.set(-(c.x + c.w / 2), c.y + c.h / 2, -tz / 2);
     span = Math.max(c.w, c.h);
     applyExplode();
