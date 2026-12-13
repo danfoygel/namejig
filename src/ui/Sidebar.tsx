@@ -536,6 +536,15 @@ function ConnectorsStep() {
           <span class="muted small">Attempt {p.piecing.layout + 1}</span>
         </div>
         {t.message && t.basis === pieceBasis(p) && <div class="muted small">{t.message}</div>}
+        {p.singleColor && laidOutNames(p).length > 1 && (
+          <label
+            class="field check"
+            title="Single colour mode: let cuts between two names carry a knob. Off, they get only the gently bowed edge, so no tab of one name's colour pokes into another; the pieces must still lock without them."
+          >
+            <input type="checkbox" checked={p.piecing.crossNames} onChange={() => update((q) => void (q.piecing.crossNames = !q.piecing.crossNames))} />
+            Connectors across names
+          </label>
+        )}
         <KnobLimits />
         <ShortJoints step={3} />
         <ThinNecks />
