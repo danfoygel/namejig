@@ -326,6 +326,21 @@ export function WordsView() {
   );
 }
 
+/** How many pieces and joints, split into the names' and the L4 border's when the border is on. */
+function Counts({ pieces, joints, border }: { pieces: number; joints: number; border: { pieces: number; joints: number } | null }) {
+  if (!border)
+    return (
+      <>
+        {pieces} pieces · {joints} joints
+      </>
+    );
+  return (
+    <>
+      Names: {pieces - border.pieces} pieces · {joints - border.joints} joints · Border: {border.pieces} pieces · {border.joints} joints
+    </>
+  );
+}
+
 /** Step 2: the pieces as cut, before any connectors. Click a piece, then a neighbour, to merge them. */
 export function SegmentsView() {
   const d = design.value!;
@@ -357,6 +372,7 @@ export function SegmentsView() {
       q.piecing.merges.push(pair);
     });
   };
+  const nBorder = seg.pieces.filter((pc) => pc.border).length;
   const hint =
     sel >= 0
       ? `Piece ${sel + 1} selected: click a dashed neighbour to merge them, or it again to let go`
@@ -368,7 +384,8 @@ export function SegmentsView() {
           <input type="checkbox" checked={nums} onChange={() => setNums(!nums)} /> piece numbers
         </label>
         <span class="muted">
-          {seg.pieces.length} pieces · {seg.jointCount} joints{seg.merged ? ` · ${seg.merged} merged by hand` : ''} · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
+          <Counts pieces={seg.pieces.length} joints={seg.jointCount} border={nBorder ? { pieces: nBorder, joints: seg.borderJoints } : null} />
+          {seg.merged ? ` · ${seg.merged} merged by hand` : ''} · L1 {fmtLen(d.W)} × {fmtLen(d.H)} ·{' '}
           {gapStatus(d) ??
             (hb && sel < 0 ? (
               <b class="hoverdims">
@@ -528,7 +545,7 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
           </Toggle>
         )}
         <span class="muted">
-          {d.pieces.length} pieces · {r.jointCount} joints ·{' '}
+          <Counts pieces={d.pieces.length} joints={r.jointCount} border={r.border} /> ·{' '}
           {colours && d.minColors && (
             <>
               <span title="Fewest colours that keep every pair of touching pieces different, for this layout">

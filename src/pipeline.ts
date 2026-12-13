@@ -35,6 +35,8 @@ export interface WordView {
 export interface SegView {
   pieces: PieceView[];
   jointCount: number;
+  /** the L4 border's share of `jointCount` (0 when it is off) */
+  borderJoints: number;
   /** pieces that share a joint, per piece */
   neighbors: number[][];
   /** the pieces as cut (indices into the cut, which `piecing.merges` refers to) in each piece */
@@ -632,7 +634,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
 
 /** Step 2's view of the cut pieces: the names' run, then the border's, numbered on from it. */
 function segView(runs: { hand: { seg: Segmentation; members: number[][]; applied: number }; cut: Segmentation; border: boolean }[], key: string, holed: (s: Shape) => Shape): SegView {
-  const v: SegView = { pieces: [], jointCount: 0, neighbors: [], members: [], seams: [], key, merged: 0, joints: [] };
+  const v: SegView = { pieces: [], jointCount: 0, borderJoints: 0, neighbors: [], members: [], seams: [], key, merged: 0, joints: [] };
   let off = 0,
     cutOff = 0;
   for (const { hand, cut, border } of runs) {
@@ -644,6 +646,7 @@ function segView(runs: { hand: { seg: Segmentation; members: number[][]; applied
     v.members.push(...hand.members.map((g) => g.map((k) => k + cutOff)));
     v.seams.push(...hand.members.filter((g) => g.length > 1).flatMap((g) => g.map((i) => cut.raw[i])));
     v.jointCount += sg.adj.joints.length;
+    if (border) v.borderJoints += sg.adj.joints.length;
     v.merged += hand.applied;
     v.joints.push(...sg.adj.joints.map((j) => ({ length: j.length, pts: j.pts })));
     off += sg.raw.length;
