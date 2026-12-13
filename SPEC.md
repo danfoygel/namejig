@@ -15,7 +15,7 @@ Example numbers are from the original design (W = 10").
 | **L1 backing** | clear | W × H | Plain plate. |
 | **L2 frame** | clear | (W + 2·o) × H | Name pocket(s) cut out. `o` = overhang, default 0.25" → 10.5". Glued to L1, centered, top edges flush. |
 | **Pieces** | colored transparent | — | Same thickness as L2. Fill the pocket. |
-| **L3 cover** | clear | (W + 2·o + 2·s) × (H + crossbar + overrun) | `s` = default 0.25" → 11". Text engraved on its **back** face, reading from the back. |
+| **L3 cover** | clear | (W + 2·o + 2·s) × (H + crossbar + overrun) | `s` = default 0.25" → 11". Cut **front face up**. Text engraved on its **front** face, mirrored so it reads from the back; the bottom lines sit in the overrun strip under the L4 border. |
 | **L3b strips** | clear, thickness = L2 | side strips `s` wide + top crossbar | Glued under L3. Flank L2. |
 | **L3c strips** | clear, thickness = L1 | side strips `s + o` wide (0.5") + top crossbar | Glued under L3b. Flank L1; the inner `o` is a lip that hooks under L2's overhang → T-slot. |
 | **L4 border** (optional) | one tinted colour | a band `b` wide (default 1") round L3's outline | Jigsaw pieces glued to L3's **front** face, outer edge flush with the cover's. It covers the margins of the clear frame and the tongues (which are bent before it goes on). Its piece outlines are engraved on L3 to place them by. See §3, L4 border. |
@@ -24,7 +24,7 @@ Example numbers are from the original design (W = 10").
 1. L1+L2 (glued) slide into the cover's T-slot from the bottom until the top edges hit the 3b/3c crossbar (stop).
 2. **Spring tabs** at L3's bottom edge are heat-bent ~10° toward the back. While the cover slides on, they flex against L2's face. When the cover seats, they pass L2's bottom edge and snap behind it. Press them in by hand to release.
 3. So L3 runs past L1+L2's bottom edge by an **overrun** that lets the tabs clear L2's edge.
-4. Tabs are **U-cut tongues** inside L3 near its bottom edge, which keeps the cover's outer edge clean. Tab parameters: count, width, length, slot (cut) width, relief hole diameter, overrun.
+4. Tabs are **U-cut tongues** inside L3 near its bottom edge, which keeps the cover's outer edge clean. The outermost tongues sit an **inset** in from the body's sides and any others spread evenly between, leaving the middle of the strip for the bottom engraving. Tab parameters: count, width, length, slot (cut) width, relief hole diameter, root margin, tip gap, inset.
 5. Each slot leg ends at the tongue's root in a round **relief hole** (default 2.5 mm), centred on the bend line with its inner edge flush with the tongue's side, so the root keeps its full width. A square slot end gathers the flex stress into a sharp corner where acrylic cracks; the round end spreads it. The bend line is not scored: a score is a notch right where the tongue flexes. A warning shows if the holes leave under 1.5 mm of cover below them.
 
 **Hanging.** Two holes, one at each **top corner** of the body, through **all** layers (L4 + L3 + L2 + L1). They sit below the crossbar and inboard of the L2 overhang, so they never hit the side strips. Diameter and inset are settings, and the name must stay clear of them. While it hangs, the cord pins the assembly closed.
@@ -64,7 +64,7 @@ The design is built in five explicit steps, walked in order with **Next** / **Ba
    - A seeded RNG with a "re-roll" button.
 6. **Coloring**: I list my stock colors. Pieces are auto-colored so no two neighbors match, with usage balanced across colors. Re-roll is available, and clicking a piece cycles or overrides its color.
    - **Single colour mode** (a step-1 switch, off by default): every piece of a name is cut from the same colour, picked from the colours ticked for that name. Names get different colours wherever there are enough colours (touching names first); clicking a piece cycles its whole name through the colours no other name wears. Two names that end up sharing a colour are warned about, since their connectors were not proved against each other (§3). In this mode no merge (sliver, tiny-piece, repair or by hand) joins pieces from different names, and cuts between words carry knobs like any other cut. So do cuts between names, unless **Connectors across names** (a step-3 switch, shown in this mode, on by default) is off: then they get only the bowed edge, the lock rule must hold without them, and the certificate counts them.
-7. **Engraving**: text blocks (date, message) are engraved **on the back of L3, reading from the back** (seen from the front they are mirrored). Position and font are settings.
+7. **Engraving**: text blocks (date, message) are engraved **on the front of L3, mirrored, so they read from the back**. L3 is cut front face up, so the glue lines and score lines go on that face too. A line goes either in the **bottom strip** (the overrun below the body, between the tongues; centred in the part of it the L4 border covers, when the border is on, so the border seals it from the front) or at the **top** (in the margin below the crossbar). Warnings when bottom text runs into a tongue, is taller than the strip, or reaches above the border; and when the border hides top text. Size is a setting.
 8. **Preview**:
    - a realistic "light through glass" render;
    - an exploded layer view;
@@ -121,8 +121,8 @@ An optional frame of jigsaw pieces, `b` wide (a setting), glued round the front 
 - **Proof.** Its cuts are proved unique among themselves (any rotation, translation or flip), not against the names' cuts: its colour tells its pieces apart. So the names don't use the border's colour (it is greyed out for them in step 4) unless a name has no other ticked, which is warned about. The certificate counts the border's pieces and knobs.
 - **Lock rule.** The border is glued down, so both its edges count as walls and the lock rule is about the names.
 - **Colour.** Chosen in step 4 (default: the last piece colour); clicking a border piece steps it through the tinted sheets.
-- **Glue lines.** The outline of every border piece is engraved on L3 as a 0.4 mm line, on its back face and mirrored (unlike the text), so it shows through the clear cover where each piece goes. The lines stop 1 mm short of L3's own cut edges (outline, tongue slots, holes). The cut-sheet view shows the engraving.
-- Warnings when the band hides part of the name or of the engraving (the band covers the frame's margins; widen them or narrow the border).
+- **Glue lines.** The outline of every border piece is engraved on L3 as a 0.4 mm line, on its front face (the face up when cut) as drawn, right where each piece goes. The lines stop 1 mm short of L3's own cut edges (outline, tongue slots, holes) and of the box round each line of text. The cut-sheet view shows the engraving.
+- Warnings when the band hides part of the name or of the top engraving (the band covers the frame's margins; widen them or narrow the border). The bottom engraving is meant to be under it.
 
 ### Lock rule (no piece can move into a counter)
 

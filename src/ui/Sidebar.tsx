@@ -680,6 +680,7 @@ function FrameStep() {
         />
         <Len label="Root margin" value={p.frame.tongue.rootMargin} min={1} onChange={(v) => update((q) => void (q.frame.tongue.rootMargin = v))} />
         <Num label="Tip gap" unit="mm" value={p.frame.tongue.tipGap} step={0.1} min={0} onChange={(v) => update((q) => void (q.frame.tongue.tipGap = v))} title="How far below L2's bottom edge the tongue tip sits when seated" />
+        <Len label="Inset" value={p.frame.tongue.inset} min={0} onChange={(v) => update((q) => void (q.frame.tongue.inset = v))} title="From the body's side edge to the outer edge of the outermost tongue; the middle of the strip between them holds the bottom engraving" />
         <div class="label">Hanging holes (top corners)</div>
         <Len label="Diameter" value={p.frame.holes.dia} min={1} onChange={(v) => update((q) => void (q.frame.holes.dia = v))} />
         <Len label="Inset X" value={p.frame.holes.insetX} min={1} onChange={(v) => update((q) => void (q.frame.holes.insetX = v))} />
@@ -738,7 +739,7 @@ function FrameStep() {
         ))}
       </Section>
 
-      <Section title="Engraving (back of L3, reads from the back)">
+      <Section title="Engraving (front of L3, reads from the back)">
         {p.engrave.map((e, i) => (
           <div class="namerow">
             <input class="grow" placeholder="Date, message…" value={e.text} onChange={(ev) => update((q) => void (q.engrave[i].text = (ev.target as HTMLInputElement).value))} />
@@ -746,7 +747,7 @@ function FrameStep() {
               label=""
               value={e.where}
               options={[
-                { value: 'bottom', label: 'bottom' },
+                { value: 'bottom', label: 'bottom strip' },
                 { value: 'top', label: 'top' },
               ]}
               onChange={(v) => update((q) => void (q.engrave[i].where = v as 'bottom' | 'top'))}

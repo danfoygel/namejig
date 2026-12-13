@@ -144,16 +144,8 @@ function NeckMark({ at, neck, color, fs, label }: { at: Pt; neck: number; color:
 
 /** The engraving seen through the cover, drawn over the name. */
 function Overlay({ d }: { d: Design }) {
-  const W = d.W;
-  const L3 = d.partIndex['L3'];
-  // the border's glue lines lie under its pieces: draw only the engraving inside the border's window (the text)
-  const inside = (s: Shape) => {
-    const w = d.border?.inner;
-    if (!w) return true;
-    const b = bboxOf([s]);
-    return W - b.x1 >= w.x && W - b.x0 <= w.x + w.w && b.y0 >= w.y && b.y1 <= w.y + w.h;
-  };
-  const frontEngrave = (L3?.engrave ?? []).filter(inside).map((s) => ({ outer: s.outer.map((q) => ({ x: W - q.x, y: q.y })), holes: s.holes.map((h) => h.map((q) => ({ x: W - q.x, y: q.y }))) }));
+  // the text only (not the border's glue lines, which lie under its pieces), as seen from the front
+  const frontEngrave = d.text ?? [];
   return (
     <>
       <P shapes={frontEngrave} fill="#3a6fd8" fill-opacity="0.7" />

@@ -57,7 +57,7 @@ export interface EngraveText {
   text: string;
   /** cap height mm */
   size: number;
-  /** 'bottom' margin under the name, or 'top' just below the crossbar */
+  /** 'bottom': in the cover's strip below the body, between the tongues; 'top': in the margin just below the crossbar */
   where: 'bottom' | 'top';
 }
 
@@ -85,8 +85,11 @@ export interface Project {
     overhang: number; // o: L2 beyond L1 on each side
     strip: number; // s: cover beyond L2 on each side (3b strip width)
     crossbar: number; // c: top stop height
-    /** relief: diameter (mm) of the round hole that ends each slot leg at the tongue's root, so the flex doesn't crack it there (0 = none) */
-    tongue: { count: number; width: number; length: number; slot: number; relief: number; rootMargin: number; tipGap: number };
+    /**
+     * inset: from the body's side edge to the outer edge of the outermost tongue (the tongues spread between).
+     * relief: diameter (mm) of the round hole that ends each slot leg at the tongue's root, so the flex doesn't crack it there (0 = none).
+     */
+    tongue: { count: number; width: number; length: number; slot: number; relief: number; rootMargin: number; tipGap: number; inset: number };
     holes: { dia: number; insetX: number; insetY: number };
     /** narrowest neck of L2 that may hold up a part of the frame; parts hanging by a thinner one are cut away (0 = keep all) */
     minWeb: number;
@@ -163,7 +166,7 @@ export function defaultProject(): Project {
       overhang: 0.25 * IN,
       strip: 0.25 * IN,
       crossbar: 0.5 * IN,
-      tongue: { count: 2, width: 0.6 * IN, length: 0.9 * IN, slot: 1.2, relief: 2.5, rootMargin: 0.3 * IN, tipGap: 0.6 },
+      tongue: { count: 2, width: 0.6 * IN, length: 0.9 * IN, slot: 1.2, relief: 2.5, rootMargin: 0.3 * IN, tipGap: 0.6, inset: 0.5 * IN },
       holes: { dia: 0.16 * IN, insetX: 0.3 * IN, insetY: 0.3 * IN },
       minWeb: 3,
     },

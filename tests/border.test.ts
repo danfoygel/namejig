@@ -76,7 +76,7 @@ describe('L4 border', () => {
     expect(purple.result.placements.length).toBe(band.length);
     expect(d.partIndex[`P${names.length + 1}`].label).toMatch(/Border/);
     // the border pieces' outlines are engraved on L3: a 0.4 mm line along every cut and the window's
-    // edge (mirrored for the back face), stopping short of the cover's own cut edge
+    // edge (on its front face, under the pieces), stopping short of the cover's own cut edge
     const lines = d.partIndex['L3'].engrave;
     const lineArea = shapesArea(lines);
     const window = 2 * (c.w - 2 * b + c.h - 2 * b);

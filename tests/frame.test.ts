@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultProject } from '../src/model';
-import { buildFrame, buildL2 } from '../src/geom/frame';
+import { buildFrame, buildL2, tongueXs } from '../src/geom/frame';
 import { difference, offset, pointInShape, rect, shapesArea, union } from '../src/geom/clip';
 import { extractJoints } from '../src/geom/piecing/joints';
 import type { Shape } from '../src/geom/types';
@@ -76,5 +76,29 @@ describe('L3 cover tongues', () => {
     expect(solid(region, l - 0.6, yRoot - 0.1)).toBe(false);
     expect(solid(region, l - 0.6, yRoot + 0.1)).toBe(true);
     expect(solid(region, l - 2.2, yRoot)).toBe(true);
+  });
+});
+
+describe('spring tongues', () => {
+  it('sit an inset in from the sides, leaving the middle of the strip clear', () => {
+    const p = defaultProject();
+    const t = p.frame.tongue;
+    const W = 254;
+    const xs = tongueXs(p, W);
+    expect(xs.length).toBe(2);
+    expect(xs[0] - t.width / 2).toBeCloseTo(t.inset, 6);
+    expect(W - (xs[1] + t.width / 2)).toBeCloseTo(t.inset, 6);
+    // the slots in L3 are where the tongues are: the middle of the strip is uncut
+    const L3 = buildFrame(p, W, 150, [], []).parts.find((q) => q.id === 'L3')!;
+    const yLeg = 150 + t.tipGap + t.length / 2;
+    for (const x of xs)
+      for (const lx of [x - t.width / 2 - t.slot / 2, x + t.width / 2 + t.slot / 2]) expect(L3.region.some((s) => pointInShape({ x: lx, y: yLeg }, s))).toBe(false);
+    const strip = rect(xs[0] + t.width, 150, xs[1] - xs[0] - 2 * t.width, 20);
+    expect(shapesArea(difference([strip], L3.region))).toBeLessThan(1e-6);
+    // more spread evenly between; one sits in the middle
+    p.frame.tongue.count = 3;
+    expect(tongueXs(p, W)[1]).toBeCloseTo(W / 2, 6);
+    p.frame.tongue.count = 1;
+    expect(tongueXs(p, W)).toEqual([W / 2]);
   });
 });
