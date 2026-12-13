@@ -117,11 +117,11 @@ export interface Project {
   proof: { tau: number };
   /**
    * L4 border: a frame of jigsaw pieces, `width` wide, glued round the front of the cover with its
-   * outer edge flush with the cover's. Cut at the names' piece size, all from one stock sheet (`color`,
-   * a stock id; '' = the last piece colour), which the names then don't use. Its cuts are proved
-   * unique among themselves.
+   * outer edge flush with the cover's. Its side pieces are `width` deep and about `pieceSize` long
+   * (its own size, apart from the names'), all from one stock sheet (`color`, a stock id; '' = the
+   * last piece colour), which the names then don't use. Its cuts are proved unique among themselves.
    */
-  border: { on: boolean; width: number; color: string };
+  border: { on: boolean; width: number; pieceSize: number; color: string };
   fit: { kerf: number; pieceGap: number; pocketGap: number; slideGap: number };
   /**
    * seed: how the colours are dealt out; overrides: pieces coloured by hand (they apply only on the
@@ -168,7 +168,7 @@ export function defaultProject(): Project {
     },
     piecing: { algorithm: 'stroke', seed: 1, pieceSize: 0.9 * IN, minNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, crossNames: true, layout: 0, merges: [], mergeKey: '' },
     proof: { tau: 0.5 },
-    border: { on: false, width: 1 * IN, color: '' },
+    border: { on: false, width: 1 * IN, pieceSize: 0.9 * IN, color: '' },
     fit: { kerf: 0.18, pieceGap: 0.1, pocketGap: 0.1, slideGap: 0.4 },
     colors: { seed: 1, overrides: {}, overrideKey: '', off: [] },
     materials: {

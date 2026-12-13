@@ -363,12 +363,12 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   const silKey = JSON.stringify([sil.shapes.length, sil.W, sil.H, shapesBBox(sil.shapes), p.names, p.font, p.tracking, p.arrangement, p.lineOverlap, p.slideNames, p.sizing, p.margins, voidKey, editsKey(p)]);
   const { algorithm, seed, pieceSize, splitWords, minNeck } = p.piecing;
   const nameSegKey = JSON.stringify([silKey, algorithm, seed, pieceSize, splitWords, minNeck, p.singleColor]);
-  const bKey = border ? JSON.stringify([border.cover, border.width, border.pins, p.frame.holes.dia, seed, pieceSize, p.piecing.minWall]) : '';
+  const bKey = border ? JSON.stringify([border.cover, border.width, border.pins, p.frame.holes.dia, seed, p.border.pieceSize, p.piecing.minWall]) : '';
   // the border joins the key only when it is on, so hand merges made without it still apply
   const segKey = border ? JSON.stringify([nameSegKey, bKey]) : nameSegKey;
   progress('Cutting into pieces', 0);
   const cut = cached(`seg|${nameSegKey}`, () => segment(sil, p));
-  const bCut = border ? cached(`bseg|${bKey}`, () => segmentBorder(border, pieceSize, seed, p.piecing.minWall, p.frame.holes.dia / 2)) : null;
+  const bCut = border ? cached(`bseg|${bKey}`, () => segmentBorder(border, p.border.pieceSize, seed, p.piecing.minWall, p.frame.holes.dia / 2)) : null;
   const cutKey = hash(segKey);
   const pairs = p.piecing.mergeKey === cutKey ? p.piecing.merges : [];
   // hand merges index the cut pieces, the border's after the names'; none joins a name to the border

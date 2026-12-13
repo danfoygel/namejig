@@ -11,7 +11,7 @@ Everything runs client-side; nothing is uploaded.
 The design is built in five steps, walked in order with **Next**:
 
 1. **Names & font**: type one or more names, pick a font from the Google Fonts catalog, an arrangement and the size. Each word is shown in its own colour.
-2. **Pieces**: choose how the names are cut into pieces and how big they are. No connectors yet. Optionally add an **L4 border**: a frame of jigsaw pieces of the same size, glued round the cover's front.
+2. **Pieces**: choose how the names are cut into pieces and how big they are. No connectors yet. Optionally add an **L4 border**: a frame of jigsaw pieces with their own piece length and size plot, glued round the cover's front.
 3. **Connectors**: knobs go on every joint and are proved unique; joints that get none merge their pieces. The **Proof** tab has the certificate.
 4. **Colours**: pick the acrylic colours on offer; pieces are coloured so touching ones differ. Click a piece to change its colour. The border gets a colour of its own.
 5. **Frame & export**: frame, fit, sheets and engraving, then export.
