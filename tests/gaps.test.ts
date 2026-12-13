@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { defaultProject } from '../src/model';
 import { buildFrame, buildL2, scrapCuts } from '../src/geom/frame';
-import { betweenLetterGaps, gapIslands } from '../src/geom/gaps';
-import { difference, intersect, offset, rect, shapesArea, union } from '../src/geom/clip';
+import { betweenLetterGaps, gapIslands, roundTips } from '../src/geom/gaps';
+import { difference, intersect, offset, rect, shapeArea, shapesArea, shapesBBox, union } from '../src/geom/clip';
 import { extractJoints } from '../src/geom/piecing/joints';
 import type { Shape } from '../src/geom/types';
 
@@ -60,9 +60,10 @@ describe('gaps between letters', () => {
     const parts = buildFrame(p, 100, 60, sil, [], l2).parts;
     for (const x of parts.filter((x) => x.role === 'gap')) expect(x.within).toBe('L2');
     const cuts = scrapCuts(p, 100, 60, [sil], l2);
-    // the space between the letters and the O's counter, with the pocket clearance all round
+    // the space between the letters and the O's counter, with the pocket clearance all round and the corners rounded
     expect(cuts.gaps).toEqual(l2.gaps.map((g) => g.shape));
-    expect(shapesArea([cuts.gaps[1]])).toBeCloseTo((14 - 2 * p.fit.pocketGap) * (24 - 2 * p.fit.pocketGap), 0);
+    const r = p.frame.gapRadius;
+    expect(shapesArea([cuts.gaps[1]])).toBeCloseTo((14 - 2 * p.fit.pocketGap) * (24 - 2 * p.fit.pocketGap) - 4 * r * r * (1 - Math.PI / 4), 0);
     // one name: one piece of scrap, no seams
     expect(cuts.seams).toEqual([]);
   });
@@ -127,5 +128,51 @@ describe('gaps between letters', () => {
     expect(sum(open.counter) - sum(glued.counter)).toBeCloseTo(2 * (32 + 24), 0);
     // a hole left unfilled (here the O's counter) stays a counter
     expect(sum(glued.counter)).toBeCloseTo(2 * (14 + 24), 0);
+  });
+
+  describe('rounded tips', () => {
+    // a long thin wedge (about 23°), its tip at (0, 0) pointing left: the kind of gap left where two letters run together
+    const wedge: Shape = { outer: [{ x: 0, y: 0 }, { x: 30, y: -6 }, { x: 30, y: 6 }], holes: [] };
+
+    it("rounds a gap part's sharp tip back from the point, and leaves its broad end", () => {
+      const [r] = roundTips([wedge], 1);
+      const b = shapesBBox([r]);
+      // the 1 mm disc stops 1 / sin(11.3°) ≈ 5.1 mm in from the point, so the tip ends about 4.1 mm in
+      expect(b.minX).toBeGreaterThan(3.8);
+      expect(b.minX).toBeLessThan(4.4);
+      expect(b.maxX).toBeCloseTo(30, 1);
+      expect(shapeArea(r)).toBeGreaterThan(0.9 * shapeArea(wedge));
+      // the cut part is the rounded wedge, and so is its wall
+      const sharp = gapIslands([wedge], 0)[0];
+      const round = gapIslands([wedge], 0, 1)[0];
+      expect(sharp.shape).toEqual(wedge);
+      expect(shapesBBox([round.shape]).minX).toBeCloseTo(b.minX, 1);
+    });
+
+    it('rounds a gap part too thin for the full radius with a smaller one, rather than split it or lose it', () => {
+      // a 1.5 mm wide slit: a 1 mm radius would wear it away whole
+      const slit = rect(0, 0, 20, 1.5);
+      const [r] = roundTips([slit], 1);
+      expect(shapeArea(r)).toBeGreaterThan(0.9 * 30);
+      expect(shapeArea(r)).toBeLessThan(30);
+      // a dumbbell whose 1 mm neck a 1 mm radius would cut through stays one part
+      const dumbbell = union([rect(0, 0, 10, 10), rect(16, 0, 10, 10), rect(10, 4.5, 6, 1)]);
+      const out = roundTips(dumbbell, 1);
+      expect(out.length).toBe(1);
+      expect(shapeArea(out[0])).toBeGreaterThan(0.98 * shapesArea(dumbbell));
+      // radius 0 leaves the gaps sharp
+      expect(roundTips([wedge], 0)).toEqual([wedge]);
+    });
+
+    it("rounds L2's gap parts to the gap corner radius", () => {
+      const p = defaultProject();
+      const sharp = defaultProject();
+      sharp.frame.gapRadius = 0;
+      const a = buildL2(p, 100, 60, sil, glyphs).gaps;
+      const z = buildL2(sharp, 100, 60, sil, glyphs).gaps;
+      expect(a.length).toBe(z.length);
+      // each square corner gives up r² (1 − π/4) of its area
+      for (let i = 0; i < a.length; i++) expect(shapeArea(z[i].shape) - shapeArea(a[i].shape)).toBeCloseTo(4 * (1 - Math.PI / 4), 1);
+    });
   });
 });

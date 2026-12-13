@@ -1,7 +1,7 @@
 // Frame / cover parts. Body coords: L1 occupies [0,W]x[0,H].
 import type { Project } from '../model';
 import type { Pt, Shape } from './types';
-import { describeGaps, glyphsBeside, splitHoles, type GapInfo } from './gaps';
+import { describeGaps, glyphsBeside, roundTips, splitHoles, type GapInfo } from './gaps';
 import { circle, cleanShapes, clipLines, difference, intersect, offset, opening, rect, ringBBox, ringLength, shapeArea, shapesArea, union } from './clip';
 
 /** `gap`: a hole in the name (between letters, or a letter's counter), cut from L2 stock and glued into the pocket */
@@ -83,10 +83,12 @@ export function buildL2(p: Project, W: number, H: number, pocket: Shape[], glyph
   // a part cut off between letters: cut apart from the frame, with the pocket clearance to it
   const bays = between.length ? difference(between, offset(kept, g)) : [];
   const { between: spaces, counters } = splitHoles(pocket, glyphs);
+  // every gap part has its outside corners rounded, so no sharp tip snaps off
+  const r = p.frame.gapRadius ?? 0;
   const gaps = [
-    ...describeGaps(offset(spaces, -g)).map((x) => ({ ...x, inPocket: true })),
-    ...describeGaps(offset(counters, -g)).map((x) => ({ ...x, inPocket: true, inLetter: true })),
-    ...describeGaps(bays),
+    ...describeGaps(roundTips(offset(spaces, -g), r)).map((x) => ({ ...x, inPocket: true })),
+    ...describeGaps(roundTips(offset(counters, -g), r)).map((x) => ({ ...x, inPocket: true, inLetter: true })),
+    ...describeGaps(roundTips(bays, r)),
   ];
   return { region: kept, dropped: dropped.filter((s) => !between.includes(s)), holes, holeShapes, gaps };
 }
@@ -158,9 +160,11 @@ export function scrapCuts(p: Project, W: number, H: number, names: Shape[][], l2
     cells.push(cell);
     taken = taken.length ? union(taken, cell) : cell;
   });
-  // what no name reached (a part of the frame cut off at a thin neck) goes with the one it borders most
+  // what no name reached (a part of the frame cut off at a thin neck, the cusp beyond a gap part's
+  // rounded tip, however small: left out, it would join two shares round the end of their seam) goes
+  // with the one it borders most
   for (const rest of difference(scrap, taken)) {
-    if (shapeArea(rest) < 0.5) continue;
+    if (shapeArea(rest) < 1e-4) continue;
     const grown = offset([rest], 0.05);
     const touch = cells.map((c) => shapesArea(intersect(grown, c)));
     const best = touch.indexOf(Math.max(...touch));
