@@ -238,11 +238,8 @@ export function buildFrame(p: Project, W: number, H: number, pocket: Shape[], en
     role: 'L3',
     region: difference([rect(cx0, cy0, cw, ch)], [...holeShapes, ...slots]),
     scores,
-    // mirrored for engraving the back face (mirror about the cover centre x = W/2)
-    engrave: engraveShapes.map((sh) => ({
-      outer: sh.outer.map((q) => ({ x: W - q.x, y: q.y })),
-      holes: sh.holes.map((h) => h.map((q) => ({ x: W - q.x, y: q.y }))),
-    })),
+    // engraved on the back face as laid out, so it reads from the back (and mirrored from the front)
+    engrave: engraveShapes,
   });
 
   // 3b strips: flank L2 (inner edge at -o - g/2), plus top crossbar.

@@ -15,7 +15,7 @@ Example numbers are from the original design (W = 10").
 | **L1 backing** | clear | W × H | Plain plate. |
 | **L2 frame** | clear | (W + 2·o) × H | Name pocket(s) cut out. `o` = overhang, default 0.25" → 10.5". Glued to L1, centered, top edges flush. |
 | **Pieces** | colored transparent | — | Same thickness as L2. Fill the pocket. |
-| **L3 cover** | clear | (W + 2·o + 2·s) × (H + crossbar + overrun) | `s` = default 0.25" → 11". Mirrored text engraved on its **back** face. |
+| **L3 cover** | clear | (W + 2·o + 2·s) × (H + crossbar + overrun) | `s` = default 0.25" → 11". Text engraved on its **back** face, reading from the back. |
 | **L3b strips** | clear, thickness = L2 | side strips `s` wide + top crossbar | Glued under L3. Flank L2. |
 | **L3c strips** | clear, thickness = L1 | side strips `s + o` wide (0.5") + top crossbar | Glued under L3b. Flank L1; the inner `o` is a lip that hooks under L2's overhang → T-slot. |
 | **L4 border** (optional) | one tinted colour | a band `b` wide (default 1") round L3's outline | Jigsaw pieces glued to L3's **front** face, outer edge flush with the cover's. It covers the margins of the clear frame and the tongues (which are bent before it goes on). Its piece outlines are engraved on L3 to place them by. See §3, L4 border. |
@@ -64,7 +64,7 @@ The design is built in five explicit steps, walked in order with **Next** / **Ba
    - A seeded RNG with a "re-roll" button.
 6. **Coloring**: I list my stock colors. Pieces are auto-colored so no two neighbors match, with usage balanced across colors. Re-roll is available, and clicking a piece cycles or overrides its color.
    - **Single colour mode** (a step-1 switch, off by default): every piece of a name is cut from the same colour, picked from the colours ticked for that name. Names get different colours wherever there are enough colours (touching names first); clicking a piece cycles its whole name through the colours no other name wears. Two names that end up sharing a colour are warned about, since their connectors were not proved against each other (§3). In this mode no merge (sliver, tiny-piece, repair or by hand) joins pieces from different names, and cuts between words carry knobs like any other cut. So do cuts between names, unless **Connectors across names** (a step-3 switch, shown in this mode, on by default) is off: then they get only the bowed edge, the lock rule must hold without them, and the certificate counts them.
-7. **Engraving**: text blocks (date, message) are engraved **mirrored on the back of L3**. Position and font are settings.
+7. **Engraving**: text blocks (date, message) are engraved **on the back of L3, reading from the back** (seen from the front they are mirrored). Position and font are settings.
 8. **Preview**:
    - a realistic "light through glass" render;
    - an exploded layer view;
@@ -121,7 +121,7 @@ An optional frame of jigsaw pieces, `b` wide (a setting), glued round the front 
 - **Proof.** Its cuts are proved unique among themselves (any rotation, translation or flip), not against the names' cuts: its colour tells its pieces apart. So the names don't use the border's colour (it is greyed out for them in step 4) unless a name has no other ticked, which is warned about. The certificate counts the border's pieces and knobs.
 - **Lock rule.** The border is glued down, so both its edges count as walls and the lock rule is about the names.
 - **Colour.** Chosen in step 4 (default: the last piece colour); clicking a border piece steps it through the tinted sheets.
-- **Glue lines.** The outline of every border piece is engraved on L3 as a 0.4 mm line, on its back face and mirrored like the text, so it shows through the clear cover where each piece goes. The lines stop 1 mm short of L3's own cut edges (outline, tongue slots, holes). The cut-sheet view shows engraving and score lines.
+- **Glue lines.** The outline of every border piece is engraved on L3 as a 0.4 mm line, on its back face and mirrored (unlike the text), so it shows through the clear cover where each piece goes. The lines stop 1 mm short of L3's own cut edges (outline, tongue slots, holes). The cut-sheet view shows engraving and score lines.
 - Warnings when the band hides part of the name or of the engraving (the band covers the frame's margins; widen them or narrow the border).
 
 ### Lock rule (no piece can move into a counter)
@@ -214,7 +214,7 @@ Internal math in mm (×1000 integer scale for Clipper). The UI shows inches by d
 - **Nesting**: pieces are packed onto the stock sheets I entered (largest first, then offcuts), with free rotation, never beyond the bed size. Clear parts are nested the same way.
 - SVG in real units (`width="…in"`). Operations are separated by **LightBurn palette colors**, with a configurable mapping. Defaults:
   - cut = black;
-  - engrave (mirrored text) = blue;
+  - engrave (text, glue lines) = blue;
   - bend-line light score = red (a low-power line pass);
   - reference-only geometry (assembly outlines) = a color set to "don't output".
 - Download all as a ZIP, plus the assembly map and project.json.
@@ -248,7 +248,7 @@ Internal math in mm (×1000 integer scale for Clipper). The UI shows inches by d
    - welded single name;
    - sizing modes;
    - materials panel (bed size, stock sheets, measured thicknesses);
-   - full layer geometry (L1/L2/L3/3b/3c, U-tongue tabs with scored bend line, holes, mirrored text);
+   - full layer geometry (L1/L2/L3/3b/3c, U-tongue tabs with scored bend line, holes, engraved text);
    - kerf;
    - SVG export.
 

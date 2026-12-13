@@ -407,7 +407,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     if (crossed) warnings.push(`${crossed} hanging hole(s) cross a cut between L4 border pieces: Try again, or re-roll the pieces.`);
   }
   if (bpr) {
-    // the border pieces' outlines, engraved on L3 (its back face, mirrored, like the text) to glue them by
+    // the border pieces' outlines, engraved on L3's back face (mirrored, so they sit under the pieces) to glue them by
     const L3 = partIndex['L3'];
     const lines = cached(`boutline|${JSON.stringify([bKey, borderPairs, knobOpts, p.proof, p.frame, sil.W])}`, () =>
       borderOutline(bpr.pieces, L3.region, sil.W),
@@ -615,7 +615,7 @@ export const BORDER_LINE = 0.4;
 
 /**
  * The outlines of the border's pieces as thin engrave regions on L3, mirrored for its back face
- * (about x = W/2, like the text). They stop 1 mm short of L3's own cut edges, where a line adds nothing.
+ * (about x = W/2) so each lies under its piece on the front. They stop 1 mm short of L3's own cut edges, where a line adds nothing.
  */
 function borderOutline(pieces: Shape[], l3: Shape[], W: number): Shape[] {
   const h = BORDER_LINE / 2;
