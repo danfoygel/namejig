@@ -95,6 +95,8 @@ export interface Project {
    * lockMargin: how much wider a knob's head must be than its neck (mm), so it can't pull out.
    * layout: which connector attempt to build on the step-2 pieces (0 = the first); "Try again" steps it.
    * pieceSize: target piece size for the whole design (mm, approx. square-root of piece area).
+   * crossNames: in single colour mode, whether cuts between names may carry knobs (connectors
+   * across names); off, they get only the bowed edge, like cuts between words.
    * merges: pieces merged by hand in step 2, as pairs of indices into the pieces as cut; they
    * apply only while the cut is the one they were made on (mergeKey).
    */
@@ -106,6 +108,7 @@ export interface Project {
     minWall: number;
     lockMargin: number;
     splitWords: boolean;
+    crossNames: boolean;
     layout: number;
     merges: [number, number][];
     mergeKey: string;
@@ -163,7 +166,7 @@ export function defaultProject(): Project {
       holes: { dia: 0.16 * IN, insetX: 0.3 * IN, insetY: 0.3 * IN },
       minWeb: 3,
     },
-    piecing: { algorithm: 'stroke', seed: 1, pieceSize: 0.9 * IN, minNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, layout: 0, merges: [], mergeKey: '' },
+    piecing: { algorithm: 'stroke', seed: 1, pieceSize: 0.9 * IN, minNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, crossNames: true, layout: 0, merges: [], mergeKey: '' },
     proof: { tau: 0.5 },
     border: { on: false, width: 1 * IN, color: '' },
     fit: { kerf: 0.18, pieceGap: 0.1, pocketGap: 0.1, slideGap: 0.4 },

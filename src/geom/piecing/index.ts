@@ -30,7 +30,7 @@ export interface ProofReport {
   failures: { kind: 'knob' | 'joint' | 'chiral'; i: number; j: number }[];
   /** knobless joints at least minJoint long (short enough to be accepted as plain contacts) */
   softContacts?: number;
-  /** joints between two words (Keep pieces within words): knobless by design */
+  /** joints between two words (Keep pieces within words), or between two names in single colour mode with no connectors across names: knobless by design */
   wordSeams?: number;
   variants?: { v: number; merges: number; ms: number; bad: number[]; lock: boolean; pieces: number }[];
   ms: number;
@@ -345,8 +345,9 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   const split = p.piecing.splitWords;
   const single = p.singleColor;
   // a cut between two words carries no knob, so the words stay apart even at a seam; in single colour
-  // mode the names' colours already tell them apart, so cuts between names and words take knobs too
-  const seam = (j: Joint) => !single && split && unit[j.a] !== unit[j.b];
+  // mode the names' colours already tell them apart, so cuts between words take knobs too, and cuts
+  // between names do unless connectors across names are turned off
+  const seam = (j: Joint) => (single ? !p.piecing.crossNames && name[j.a] !== name[j.b] : split && unit[j.a] !== unit[j.b]);
   // single colour mode: a cut need only differ from the cuts that share a name with it (a piece of
   // one name can't pass for a piece of another, whose colour differs)
   const scope = single ? (j: Joint) => [name[j.a], name[j.b]] : undefined;

@@ -30,6 +30,19 @@ describe('single colour mode', () => {
     expect(all.proof.jointPairs).toBe(pairs(all));
   });
 
+  it('leaves cuts between names knobless when connectors across names are off', async () => {
+    const p = project(true);
+    p.piecing.crossNames = false;
+    const font = await getFont(p);
+    const r = makePieces(silhouetteFor(font, p), p);
+    const cross = r.joints.filter((j) => r.name[j.a] !== r.name[j.b]);
+    expect(cross.length).toBeGreaterThan(0);
+    expect(cross.filter((j) => r.knobs[j.id])).toEqual([]);
+    expect(r.proof.wordSeams).toBe(cross.length);
+    // cuts inside a name still carry knobs
+    expect(r.proof.knobs).toBeGreaterThan(0);
+  });
+
   it('colours every piece of a name alike, and the names apart', async () => {
     const p = project(true);
     const d = await computeDesign(p, () => {});

@@ -1008,7 +1008,7 @@ export function ProofView() {
           {pr.softContacts
             ? `; ${pr.softContacts} of them ${pr.softContacts === 1 ? 'has' : 'have'} no provably unique knob and ${pr.softContacts === 1 ? 'is' : 'are'} accepted because every piece is still locked`
             : ''}
-          {pr.wordSeams ? `; ${pr.wordSeams} of them ${pr.wordSeams === 1 ? 'is a cut' : 'are cuts'} between words, knobless by design` : ''}).
+          {pr.wordSeams ? `; ${pr.wordSeams} of them ${pr.wordSeams === 1 ? 'is a cut' : 'are cuts'} between ${project.value.singleColor ? 'names' : 'words'}, knobless by design` : ''}).
         </li>
         <li>Every cut between two pieces is a classic jigsaw edge on a gently bowed line; cuts long enough to lock carry one tab. False-fit tolerance τ = {pr.tau} mm.</li>
         <li>
