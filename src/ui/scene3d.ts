@@ -238,7 +238,7 @@ export function createScene(host: HTMLElement, init: SceneOpts): AcrylicScene {
 
     const front = layer(t1 + t2, 1);
     front.add(clearSlab(part('L3'), t3, 3));
-    // engraving on the cover's back face reads correctly from the front; frosted white
+    // engraving on the cover's back face, seen from the front (the text reads from the back); frosted white
     const W = d.W;
     const eng = (d.partIndex['L3']?.engrave ?? []).map((s) => ({
       outer: s.outer.map((q) => ({ x: W - q.x, y: q.y })),

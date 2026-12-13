@@ -718,7 +718,7 @@ function FrameStep() {
         ))}
       </Section>
 
-      <Section title="Engraving (back of L3, mirrored)">
+      <Section title="Engraving (back of L3, reads from the back)">
         {p.engrave.map((e, i) => (
           <div class="namerow">
             <input class="grow" placeholder="Date, message…" value={e.text} onChange={(ev) => update((q) => void (q.engrave[i].text = (ev.target as HTMLInputElement).value))} />
