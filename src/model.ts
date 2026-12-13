@@ -170,7 +170,7 @@ export function defaultProject(): Project {
     piecing: { algorithm: 'stroke', seed: 1, pieceSize: 0.9 * IN, minNeck: 3, minWall: 1.6, lockMargin: 1.2, splitWords: true, crossNames: true, layout: 0, merges: [], mergeKey: '' },
     proof: { tau: 0.5 },
     border: { on: false, width: 1 * IN, pieceSize: 0.9 * IN, color: '' },
-    fit: { kerf: 0.18, pieceGap: 0.1, pocketGap: 0.1, slideGap: 0.4 },
+    fit: { kerf: 0.2, pieceGap: 0.1, pocketGap: 0.1, slideGap: 0.4 },
     colors: { seed: 1, overrides: {}, overrideKey: '', off: [] },
     materials: {
       bed: { w: 24 * IN, h: 12 * IN },
