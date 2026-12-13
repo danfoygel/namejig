@@ -145,6 +145,9 @@ export interface Project {
 }
 
 const IN = 25.4;
+/** Default tongue inset. It was 0.5" when the setting came in; designs saved with that move in with it. */
+const TONGUE_INSET = 1.5 * IN;
+const OLD_TONGUE_INSET = 0.5 * IN;
 
 /** em size (mm) names are laid out at before they are scaled to fit: letter edits are in em, so they survive resizing */
 export const NOMINAL_EM = 100;
@@ -166,7 +169,7 @@ export function defaultProject(): Project {
       overhang: 0.25 * IN,
       strip: 0.25 * IN,
       crossbar: 0.5 * IN,
-      tongue: { count: 2, width: 0.6 * IN, length: 0.9 * IN, slot: 1.2, relief: 2.5, rootMargin: 0.3 * IN, tipGap: 0.6, inset: 0.5 * IN },
+      tongue: { count: 2, width: 0.6 * IN, length: 0.9 * IN, slot: 1.2, relief: 2.5, rootMargin: 0.3 * IN, tipGap: 0.6, inset: TONGUE_INSET },
       holes: { dia: 0.16 * IN, insetX: 0.3 * IN, insetY: 0.3 * IN },
       minWeb: 3,
     },
@@ -204,6 +207,9 @@ export function migrate(p: Partial<Project>): Project {
     if (legacy !== undefined && p.piecing?.pieceSize === undefined) p = { ...p, piecing: { ...(p.piecing as Project['piecing']), pieceSize: legacy } };
     p = { ...p, names: old.map(({ pieceSize: _drop, ...n }) => n) };
   }
+  // The tongues' first default inset put them out near the corners; the default now sits them further in.
+  const tg = p.frame?.tongue;
+  if (tg && Math.abs(tg.inset - OLD_TONGUE_INSET) < 1e-9) p = { ...p, frame: { ...p.frame!, tongue: { ...tg, inset: TONGUE_INSET } } };
   const merge = (a: any, b: any): any => {
     if (Array.isArray(a) || typeof a !== 'object' || a === null) return b === undefined ? a : b;
     const o: any = { ...a };
