@@ -51,6 +51,10 @@ export interface Stock {
   qty: number;
   /** available as a piece colour */
   forPieces: boolean;
+  /** backed with adhesive: the sheet the glued-on parts are cut from (L2, 3b, 3c, gap parts, the L4 border) */
+  adhesive?: boolean;
+  /** for an adhesive sheet added for the L4 border: the tinted sheet (id) it is the adhesive version of */
+  of?: string;
 }
 
 export interface EngraveText {
@@ -62,7 +66,8 @@ export interface EngraveText {
 }
 
 export interface Project {
-  version: 1;
+  /** 2: the glued-on clear parts (L2, 3b, 3c) are cut from the adhesive sheet */
+  version: 2;
   names: NameEntry[];
   font: { id: string; family: string; weight: number; ext: boolean };
   tracking: number; // em units
@@ -156,7 +161,7 @@ export const NOMINAL_EM = 100;
 
 export function defaultProject(): Project {
   return {
-    version: 1,
+    version: 2,
     names: [{ text: 'Olivia' }],
     font: { id: 'lilita-one', family: 'Lilita One', weight: 400, ext: true },
     tracking: -0.02,
@@ -183,7 +188,7 @@ export function defaultProject(): Project {
     materials: {
       bed: { w: 24 * IN, h: 12 * IN },
       stock: [
-        { id: 'clear', name: 'Clear', color: 'clear', clear: true, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 4, forPieces: false },
+        { id: 'clear', name: 'Clear', color: 'clear', clear: true, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 2, forPieces: false },
         ADHESIVE_STOCK,
         { id: 'red', name: 'Red', color: '#e63946', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
         { id: 'orange', name: 'Orange', color: '#f4a261', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
@@ -192,7 +197,8 @@ export function defaultProject(): Project {
         { id: 'blue', name: 'Blue', color: '#277da1', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
         { id: 'purple', name: 'Purple', color: '#7b2cbf', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
       ],
-      assign: { L1: 'clear', L2: 'clear', L3: 'clear', s3b: 'clear', s3c: 'clear', gap: ADHESIVE_STOCK.id },
+      // what is glued on is cut from the adhesive sheet: L2 (to L1), 3b (to L3), 3c (to 3b), the gap parts (into the pocket)
+      assign: { L1: 'clear', L2: ADHESIVE_STOCK.id, L3: 'clear', s3b: ADHESIVE_STOCK.id, s3c: ADHESIVE_STOCK.id, gap: ADHESIVE_STOCK.id },
       spacing: 1.5,
     },
     engrave: [{ text: '', size: 0.25 * IN, where: 'bottom' }],
@@ -200,8 +206,29 @@ export function defaultProject(): Project {
   };
 }
 
-/** Clear acrylic with an adhesive back: the gap parts, which are glued into L2's pocket. */
-export const ADHESIVE_STOCK: Stock = { id: 'clear-adhesive', name: 'Clear with adhesive', color: 'clear', clear: true, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: false };
+/** Clear acrylic with an adhesive back, for the clear parts that are glued on: L2, the 3b and 3c strips, and the gap parts. */
+export const ADHESIVE_STOCK: Stock = { id: 'clear-adhesive', name: 'Clear with adhesive', color: 'clear', clear: true, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 2, forPieces: false, adhesive: true };
+
+/** The clear parts that are glued on, so cut from the adhesive sheet. */
+export const GLUED_CLEAR = ['L2', 's3b', 's3c', 'gap'] as const;
+
+/** The adhesive version of tinted sheet `id` (the L4 border is cut from it), if the stock list has one. */
+export const adhesiveFor = (p: Project, id: string): Stock | undefined => p.materials.stock.find((s) => s.adhesive && s.of === id);
+
+/**
+ * Keep an adhesive version of the L4 border's sheet in the stock list while the border is on (the
+ * border is glued to the cover, so it is cut from it), and drop those no longer wanted. Changes `p` in place.
+ */
+export function syncAdhesiveSheets(p: Project): void {
+  const st = p.materials.stock;
+  const want = p.border.on ? borderStock(p) : '';
+  const base = st.find((s) => s.id === want && !s.adhesive);
+  for (let i = st.length - 1; i >= 0; i--) if (st[i].of && st[i].of !== base?.id) st.splice(i, 1);
+  if (!base || adhesiveFor(p, base.id)) return;
+  let id = `${base.id}-adhesive`;
+  while (st.some((s) => s.id === id)) id += '+';
+  st.push({ ...base, id, name: `${base.name} with adhesive`, qty: 1, forPieces: false, adhesive: true, of: base.id });
+}
 
 /** Fill in fields added after a project was saved. */
 export function migrate(p: Partial<Project>): Project {
@@ -216,13 +243,20 @@ export function migrate(p: Partial<Project>): Project {
   // The tongues' first default inset put them out near the corners; the default now sits them further in.
   const tg = p.frame?.tongue;
   if (tg && Math.abs(tg.inset - OLD_TONGUE_INSET) < 1e-9) p = { ...p, frame: { ...p.frame!, tongue: { ...tg, inset: TONGUE_INSET } } };
-  // The gap parts used to be cut from L2's stock; they now have a stock of their own, clear with an
-  // adhesive back, added to a saved list that lacks it (as thick as L2's, so they sit flush).
+  // The glued-on parts are cut from a clear sheet with an adhesive back: first the gap parts (a
+  // project saved before then has no `gap`), then (version 2) L2 and the 3b and 3c strips too. The
+  // sheet is added to a saved list that lacks it, as thick as L2's, so the parts sit flush.
   const m = p.materials;
-  if (m && !m.assign?.gap) {
-    const l2 = m.stock?.find((s) => s.id === m.assign?.L2);
-    const stock = m.stock?.some((s) => s.id === ADHESIVE_STOCK.id) ? m.stock : [...(m.stock ?? d.materials.stock), { ...ADHESIVE_STOCK, ...(l2 ? { thickness: l2.thickness, w: l2.w, h: l2.h } : {}) }];
-    p = { ...p, materials: { ...m, stock, assign: { ...d.materials.assign, ...m.assign, gap: ADHESIVE_STOCK.id } } };
+  if (m && (!m.assign?.gap || (p.version ?? 1) < 2)) {
+    const assign = { ...d.materials.assign, ...m.assign };
+    let stock = m.stock ?? d.materials.stock;
+    const l2 = stock.find((s) => s.id === assign.L2);
+    for (const r of GLUED_CLEAR) if (r === 'gap' ? !m.assign?.gap : (p.version ?? 1) < 2) assign[r] = ADHESIVE_STOCK.id;
+    const sheet = stock.find((s) => s.id === ADHESIVE_STOCK.id);
+    // it now carries L2 and the strips as well as the gap parts: two sheets at least
+    if (sheet) stock = stock.map((s) => (s === sheet ? { ...s, adhesive: true, qty: Math.max(s.qty, ADHESIVE_STOCK.qty) } : s));
+    else stock = [...stock, { ...ADHESIVE_STOCK, ...(l2 ? { thickness: l2.thickness, w: l2.w, h: l2.h } : {}) }];
+    p = { ...p, version: 2, materials: { ...m, stock, assign } };
   }
   // Single colour mode used to take each name's colour from its ticks; a name ticked for just one keeps it.
   if (p.singleColor && p.colors && !p.colors.pick && p.materials?.stock) {
@@ -239,7 +273,9 @@ export function migrate(p: Partial<Project>): Project {
     for (const k of Object.keys(b ?? {})) o[k] = k in a ? merge(a[k], b[k]) : b[k];
     return o;
   };
-  return merge(d, p);
+  const out: Project = merge(d, p);
+  syncAdhesiveSheets(out);
+  return out;
 }
 
 /** The font a letter edit was made in. */

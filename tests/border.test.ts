@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultProject } from '../src/model';
+import { defaultProject, syncAdhesiveSheets } from '../src/model';
 import { computeDesign } from '../src/pipeline';
 import { shapeArea, shapesArea, shapesBBox, intersect, rect } from '../src/geom/clip';
 
@@ -71,7 +71,7 @@ describe('L4 border', () => {
     expect(r.border!.pieces).toBe(band.length);
     expect(r.border!.knobs).toBeGreaterThan(band.length * 0.6);
     expect(r.proof.ok).toBe(true);
-    // on the cut list, on purple sheets
+    // on the cut list: with no adhesive purple sheet, on the purple sheets
     const purple = d.nests.find((x) => x.stockId === 'purple')!;
     expect(purple.result.placements.length).toBe(band.length);
     expect(d.partIndex[`P${names.length + 1}`].label).toMatch(/Border/);
@@ -89,6 +89,17 @@ describe('L4 border', () => {
     // and the default design (no border) engraves nothing on L3
     const plain = await computeDesign(defaultProject(), () => {}, { stage: 3 });
     expect(plain.partIndex['L3'].engrave).toEqual([]);
+  }, 120_000);
+
+  it('cuts its pieces from the adhesive version of its colour', async () => {
+    const p = project();
+    syncAdhesiveSheets(p);
+    const d = await computeDesign(p, () => {});
+    const band = d.pieces.filter((pc) => pc.border);
+    expect(new Set(band.map((pc) => pc.color))).toEqual(new Set(['purple']));
+    const on = (sid: string) => d.nests.find((x) => x.stockId === sid)?.result.placements.length ?? 0;
+    expect(on('purple-adhesive')).toBe(band.length);
+    expect(on('purple')).toBe(0);
   }, 120_000);
 
   it('keeps its colour off the names unless they have no other, and warns when it hides the name', async () => {

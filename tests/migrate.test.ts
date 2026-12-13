@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultProject, migrate, nameColors } from '../src/model';
+import { adhesiveFor, defaultProject, migrate, nameColors, syncAdhesiveSheets } from '../src/model';
 
 describe('migrate', () => {
   it('turns per-name piece sizes into one design-wide piece size', () => {
@@ -24,21 +24,64 @@ describe('migrate', () => {
     expect(migrate(old).frame.tongue.inset).toBe(20);
   });
 
-  it('gives a project saved before the adhesive sheet one, as thick as its L2, for the gap parts', () => {
+  /** a project as saved before the adhesive sheet: every clear part on 'clear', no gap stock */
+  const beforeAdhesive = () => {
     const old: any = JSON.parse(JSON.stringify(defaultProject()));
+    old.version = 1;
     old.materials.stock = old.materials.stock.filter((s: any) => s.id !== 'clear-adhesive');
     old.materials.stock[0].thickness = 2.8;
-    delete old.materials.assign.gap;
+    old.materials.assign = { L1: 'clear', L2: 'clear', L3: 'clear', s3b: 'clear', s3c: 'clear' };
+    return old;
+  };
+
+  it('gives a project saved before the adhesive sheet one, as thick as its L2, for every glued-on clear part', () => {
+    const old = beforeAdhesive();
     const p = migrate(old);
-    expect(p.materials.assign.gap).toBe('clear-adhesive');
+    expect(p.version).toBe(2);
+    expect(p.materials.assign).toEqual({ L1: 'clear', L2: 'clear-adhesive', L3: 'clear', s3b: 'clear-adhesive', s3c: 'clear-adhesive', gap: 'clear-adhesive' });
     const st = p.materials.stock.filter((s) => s.id === 'clear-adhesive');
     expect(st).toHaveLength(1);
-    expect(st[0]).toMatchObject({ name: 'Clear with adhesive', clear: true, forPieces: false, thickness: 2.8 });
-    // the rest of the saved list is kept, and a saved choice is left alone
+    expect(st[0]).toMatchObject({ name: 'Clear with adhesive', clear: true, forPieces: false, adhesive: true, thickness: 2.8, qty: 2 });
+    // the rest of the saved list is kept
     expect(p.materials.stock.length).toBe(old.materials.stock.length + 1);
+  });
+
+  it('moves L2 and the strips onto an adhesive sheet saved for the gap parts alone', () => {
+    const old = beforeAdhesive();
+    old.materials.stock.push({ id: 'clear-adhesive', name: 'Clear with adhesive', color: 'clear', clear: true, thickness: 3, w: 300, h: 300, qty: 1, forPieces: false });
+    old.materials.assign.gap = 'clear-adhesive';
+    const p = migrate(old);
+    expect(p.materials.assign).toMatchObject({ L2: 'clear-adhesive', s3b: 'clear-adhesive', s3c: 'clear-adhesive', gap: 'clear-adhesive' });
+    expect(p.materials.stock.filter((s) => s.id === 'clear-adhesive')).toMatchObject([{ adhesive: true, qty: 2 }]);
+  });
+
+  it('leaves the sheets chosen in a current project alone', () => {
     const chose: any = JSON.parse(JSON.stringify(defaultProject()));
     chose.materials.assign.gap = 'clear';
-    expect(migrate(chose).materials.assign.gap).toBe('clear');
+    chose.materials.assign.L2 = 'clear';
+    expect(migrate(chose).materials.assign).toMatchObject({ gap: 'clear', L2: 'clear', s3b: 'clear-adhesive' });
+  });
+
+  it('keeps an adhesive version of the border colour while the border is on', () => {
+    const p = defaultProject();
+    syncAdhesiveSheets(p);
+    expect(p.materials.stock.filter((s) => s.of)).toEqual([]);
+    p.border.on = true;
+    p.border.color = 'blue';
+    syncAdhesiveSheets(p);
+    expect(adhesiveFor(p, 'blue')).toMatchObject({ id: 'blue-adhesive', name: 'Blue with adhesive', color: '#277da1', adhesive: true, forPieces: false, of: 'blue' });
+    // a second pass changes nothing; a new colour swaps it; off drops it
+    const n = p.materials.stock.length;
+    syncAdhesiveSheets(p);
+    expect(p.materials.stock.length).toBe(n);
+    p.border.color = 'red';
+    syncAdhesiveSheets(p);
+    expect(adhesiveFor(p, 'blue')).toBeUndefined();
+    expect(adhesiveFor(p, 'red')?.name).toBe('Red with adhesive');
+    expect(p.materials.stock.length).toBe(n);
+    p.border.on = false;
+    syncAdhesiveSheets(p);
+    expect(p.materials.stock.filter((s) => s.of)).toEqual([]);
   });
 
   it('keeps a saved design-wide piece size', () => {

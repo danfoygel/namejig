@@ -396,11 +396,12 @@ function BorderColour() {
       <Select
         label="Sheet"
         value={cur}
-        options={p.materials.stock.map((s) => ({ value: s.id, label: `${s.name}${named.has(s.id) ? ' (also on the names)' : ''}` }))}
+        options={p.materials.stock.filter((s) => !s.adhesive).map((s) => ({ value: s.id, label: `${s.name}${named.has(s.id) ? ' (also on the names)' : ''}` }))}
         onChange={(v) => update((q) => void (q.border.color = v))}
       />
       <div class="muted small">
-        Every border piece is cut from this sheet, and the names don’t use it (its cuts are proved unique among themselves only, so its colour is what tells its pieces apart). Click a
+        Every border piece is cut from this colour, on an adhesive-backed sheet of it (“{p.materials.stock.find((s) => s.id === cur)?.name ?? ''} with adhesive”, added in step 5’s
+        materials), since the border is stuck to the cover. The names don’t use the colour (its cuts are proved unique among themselves only, so its colour is what tells its pieces apart). Click a
         border piece in the view to step through the colours.
       </div>
     </Section>
@@ -420,7 +421,7 @@ function ColoursStep() {
       used.set(pc.color, (used.get(pc.color) ?? 0) + 1);
       usedBy.set(`${pc.name}|${pc.color}`, (usedBy.get(`${pc.name}|${pc.color}`) ?? 0) + 1);
     }
-  const tinted = p.materials.stock.map((s, i) => ({ s, i })).filter(({ s }) => !s.clear);
+  const tinted = p.materials.stock.map((s, i) => ({ s, i })).filter(({ s }) => !s.clear && !s.adhesive);
   const multi = names.length > 1;
   // single colour mode: the colour each name wears (its pick, else the one it was dealt), by layout index
   const single = p.singleColor;
@@ -864,7 +865,11 @@ function StockRow({ s, i }: { s: Stock; i: number }) {
         <input type="number" step="1" value={s.qty} onChange={(e) => set((x) => void (x.qty = Math.max(0, parseInt((e.target as HTMLInputElement).value) || 0)))} />
       </td>
       <td>
-        <input type="checkbox" checked={s.forPieces} onChange={() => set((x) => void (x.forPieces = !x.forPieces))} />
+        {s.adhesive ? (
+          <span class="muted small" title="Backed with adhesive: for the parts that are glued on">adhesive</span>
+        ) : (
+          <input type="checkbox" checked={s.forPieces} onChange={() => set((x) => void (x.forPieces = !x.forPieces))} />
+        )}
       </td>
       <td>
         <button class="small" onClick={() => update((q) => void q.materials.stock.splice(i, 1))}>

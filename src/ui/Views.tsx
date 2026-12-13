@@ -431,7 +431,7 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
   const cycle = (i: number) => {
     // the border is all one colour: step it through the tinted sheets (the names give up the one it takes)
     if (d.pieces[i].border) {
-      const opts = p.materials.stock.filter((s) => !s.clear).map((s) => s.id);
+      const opts = p.materials.stock.filter((s) => !s.clear && !s.adhesive).map((s) => s.id);
       const next = opts[(opts.indexOf(borderStock(p)) + 1) % opts.length];
       if (next && next !== borderStock(p)) update((q) => void (q.border.color = next));
       return;
