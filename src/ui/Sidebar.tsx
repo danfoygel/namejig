@@ -703,6 +703,15 @@ function FrameStep() {
           onChange={(v) => update((q) => void (q.frame.minWeb = v))}
           title="Parts of L2 that hang off the rest of the frame by a neck thinner than this would snap off, so they are cut away and left empty (0 keeps them)"
         />
+        <Num
+          label="Gap corner radius"
+          unit="mm"
+          value={p.frame.gapRadius}
+          step={0.25}
+          min={0}
+          onChange={(v) => update((q) => void (q.frame.gapRadius = v))}
+          title="The gap parts' outside corners are rounded to this radius, so they have no sharp tips to snap off (0 keeps them sharp)"
+        />
         <div class="label">Spring tongues</div>
         <Num label="Count" value={p.frame.tongue.count} step={1} min={0} max={6} onChange={(v) => update((q) => void (q.frame.tongue.count = Math.round(v)))} />
         <Len label="Width" value={p.frame.tongue.width} min={3} onChange={(v) => update((q) => void (q.frame.tongue.width = v))} />

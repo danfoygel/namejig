@@ -64,9 +64,28 @@ export function glyphsBeside(region: Shape, glyphs: Shape[][], reach: number): n
   }).length;
 }
 
-/** The gap islands as cut (the gaps less `clearance` all round), with their size and narrowest neck. */
-export function gapIslands(gaps: Shape[], clearance: number): GapInfo[] {
-  return describeGaps(offset(gaps, -clearance));
+/**
+ * The gap islands as cut (the gaps less `clearance` all round, outside corners rounded to `radius`),
+ * with their size and narrowest neck.
+ */
+export function gapIslands(gaps: Shape[], clearance: number, radius = 0): GapInfo[] {
+  return describeGaps(roundTips(offset(gaps, -clearance), radius));
+}
+
+/**
+ * Rounds the outside corners of each island to radius `r` (a morphological opening), so a gap part has
+ * no sharp tip to snap off. An island too thin for that radius somewhere (the opening would split it
+ * or wear it away) takes the largest of r/2, r/4, … that keeps it whole; under 0.05 mm it stays sharp.
+ */
+export function roundTips(islands: Shape[], r: number): Shape[] {
+  if (!(r > 0)) return islands;
+  return islands.map((s) => {
+    for (let q = r; q >= 0.05; q /= 2) {
+      const o = opening([s], 2 * q).filter((c) => shapeArea(c) > 1e-3);
+      if (o.length === 1 && o[0].holes.length === s.holes.length) return o[0];
+    }
+    return s;
+  });
 }
 
 /** Islands with their size and narrowest neck (those too small to cut are left out). */
