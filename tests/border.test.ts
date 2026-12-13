@@ -13,6 +13,8 @@ describe('L4 border', () => {
 
   it('cuts a band flush with the cover into knobbed pieces of the border colour, with the hanging holes through it', async () => {
     const p = project();
+    // its own piece length, apart from the names' piece size
+    p.border.pieceSize = 0.6 * 25.4;
     const d = await computeDesign(p, () => {});
     expect(d.errors).toEqual([]);
     expect(d.border).not.toBeNull();
@@ -24,12 +26,29 @@ describe('L4 border', () => {
     expect(d.pieces.findIndex((pc) => pc.border)).toBe(names.length);
     expect(new Set(band.map((pc) => pc.color))).toEqual(new Set(['purple']));
     expect(names.some((pc) => pc.color === 'purple')).toBe(false);
-    // about the names' piece size: the band's length over the piece size, give or take
+    // step 2's side pieces are b deep and about the piece size long (the corners are b squares or Ls)
     const b = p.border.width;
-    const length = 2 * (c.w + c.h) - 4 * b;
-    const n = length / p.piecing.pieceSize;
-    expect(band.length).toBeGreaterThan(n * 0.5);
-    expect(band.length).toBeLessThan(n * 1.6);
+    const size = p.border.pieceSize;
+    const cut = d.seg!.pieces.filter((pc) => pc.border).map((pc) => shapesBBox([pc.shape]));
+    expect(cut.length).toBe(band.length);
+    const sides = cut.filter((bx) => {
+      const inX = bx.minX > c.x + 0.5 && bx.maxX < c.x + c.w - 0.5, inY = bx.minY > c.y + 0.5 && bx.maxY < c.y + c.h - 0.5;
+      return inX || inY;
+    });
+    expect(sides.length).toBe(cut.length - 4);
+    // depth across the band, length along it (a top or bottom piece runs along x)
+    const dims = sides.map((bx) => {
+      const w = bx.maxX - bx.minX, h = bx.maxY - bx.minY;
+      const tb = bx.minY < c.y + 0.5 || bx.maxY > c.y + c.h - 0.5;
+      return tb ? { depth: h, len: w } : { depth: w, len: h };
+    });
+    for (const x of dims) expect(x.depth).toBeCloseTo(b, 1);
+    const lens = dims.map((x) => x.len).sort((u, v) => u - v);
+    const median = lens[lens.length >> 1];
+    expect(median).toBeGreaterThan(size * 0.85);
+    expect(median).toBeLessThan(size * 1.15);
+    expect(lens[0]).toBeGreaterThan(size * 0.5);
+    expect(lens[lens.length - 1]).toBeLessThan(size * 1.6);
     // they tile the band: flush with the cover outside, the window inside, less the two hanging holes
     const bb = shapesBBox(band.map((pc) => pc.shape));
     expect(bb.minX).toBeCloseTo(c.x, 1);
@@ -84,6 +103,20 @@ describe('L4 border', () => {
     const one = await computeDesign(p, () => {}, { stage: 4 });
     expect(one.pieces.filter((pc) => !pc.border).every((pc) => pc.color === 'purple')).toBe(true);
     expect(one.warnings.some((w) => w.includes('also used by pieces of the names'))).toBe(true);
+  }, 120_000);
+
+  it('sizes its pieces by its own piece length, leaving the names alone', async () => {
+    const p = project();
+    const at = async (size: number) => {
+      p.border.pieceSize = size;
+      const d = await computeDesign(p, () => {}, { stage: 2 });
+      const pcs = d.seg!.pieces;
+      return { names: pcs.filter((pc) => !pc.border).map((pc) => shapeArea(pc.shape)), border: pcs.filter((pc) => pc.border).length };
+    };
+    const coarse = await at(40);
+    const fine = await at(15);
+    expect(fine.names).toEqual(coarse.names);
+    expect(fine.border).toBeGreaterThan(coarse.border * 2);
   }, 120_000);
 
   it('leaves the design alone when off', async () => {

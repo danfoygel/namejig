@@ -65,8 +65,8 @@ export function borderGeom(p: Project, cover: Box, holes: Shape[], holeCentres: 
 
 /**
  * Step 2 for the border: a corner piece at each corner and the sides cut straight across, like the
- * frame of a real jigsaw. Each piece is about the names' piece size (`size`², the area of their pieces),
- * the cuts jittered by `seed`. No cut comes within `clear` of a hanging hole (`r` its radius): a corner
+ * frame of a real jigsaw. A side piece's depth is the border width; its length along the side is
+ * about the names' piece size `size`, the cuts jittered by `seed`. No cut comes within `clear` of a hanging hole (`r` its radius): a corner
  * piece grows along its side to take a hole, and a cut along a side steps round one.
  */
 export function segmentBorder(g: BorderGeom, size: number, seed: number, minWall: number, holeR: number): Segmentation {
@@ -100,11 +100,11 @@ export function segmentBorder(g: BorderGeom, size: number, seed: number, minWall
   const tr = { x: grow(top, x1, -1), y: grow(right, y0, 1) };
   const bl = { x: grow(bottom, x0, 1), y: grow(left, y1, -1) };
   const br = { x: grow(bottom, x1, -1), y: grow(right, y1, -1) };
-  // cut positions along a side from a to b: about `size`² per piece, jittered, stepped clear of holes
+  // cut positions along a side from a to z: about `size` apart, jittered, stepped clear of holes
   const cuts = (s: Side, a: number, z: number): number[] => {
     const L = z - a;
     if (L <= 0) return [];
-    const n = Math.max(1, Math.round((L * b) / (size * size)));
+    const n = Math.max(1, Math.round(L / size));
     const step = L / n;
     const out: number[] = [];
     for (let k = 1; k < n; k++) {
