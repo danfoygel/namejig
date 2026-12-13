@@ -62,7 +62,7 @@ describe('gaps between letters', () => {
     const cuts = scrapCuts(p, 100, 60, [sil], l2);
     // the space between the letters and the O's counter, with the pocket clearance all round and the corners rounded
     expect(cuts.gaps).toEqual(l2.gaps.map((g) => g.shape));
-    const r = p.frame.gapRadius;
+    const r = p.frame.cornerRadius;
     expect(shapesArea([cuts.gaps[1]])).toBeCloseTo((14 - 2 * p.fit.pocketGap) * (24 - 2 * p.fit.pocketGap) - 4 * r * r * (1 - Math.PI / 4), 0);
     // one name: one piece of scrap, no seams
     expect(cuts.seams).toEqual([]);
@@ -70,6 +70,9 @@ describe('gaps between letters', () => {
 
   it('splits the scrap between two names along the line between their regions', () => {
     const p = defaultProject();
+    // square corners, so the seam's ends land exactly on the pocket wall (rounded, the frame's corners
+    // where the bars cross are trimmed back, and the seam runs on into what that opens up)
+    p.frame.cornerRadius = 0;
     const g = p.fit.pocketGap;
     // two overlapping bars; the overlap goes to the first
     const a = [rect(10, 10, 40, 30)];
@@ -167,7 +170,7 @@ describe('gaps between letters', () => {
     it("rounds L2's gap parts to the gap corner radius", () => {
       const p = defaultProject();
       const sharp = defaultProject();
-      sharp.frame.gapRadius = 0;
+      sharp.frame.cornerRadius = 0;
       const a = buildL2(p, 100, 60, sil, glyphs).gaps;
       const z = buildL2(sharp, 100, 60, sil, glyphs).gaps;
       expect(a.length).toBe(z.length);

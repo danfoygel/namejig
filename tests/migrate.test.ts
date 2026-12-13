@@ -23,12 +23,17 @@ describe('migrate', () => {
     expect(migrate(old).piecing.knobNeck).toBe(3.5);
   });
 
-  it('keeps sharp gap parts in a project saved before the gap corner radius, so its hand merges still apply', () => {
+  it('keeps sharp corners in a project saved before the corner radius, so its hand merges still apply', () => {
     const old: any = JSON.parse(JSON.stringify(defaultProject()));
-    expect(old.frame.gapRadius).toBe(1);
-    expect(migrate(old).frame.gapRadius).toBe(1);
-    delete old.frame.gapRadius;
-    expect(migrate(old).frame.gapRadius).toBe(0);
+    expect(old.frame.cornerRadius).toBe(1);
+    expect(migrate(old).frame.cornerRadius).toBe(1);
+    delete old.frame.cornerRadius;
+    expect(migrate(old).frame.cornerRadius).toBe(0);
+    // for a while it was the gap parts' radius alone
+    old.frame.gapRadius = 0.75;
+    const p = migrate(old);
+    expect(p.frame.cornerRadius).toBe(0.75);
+    expect('gapRadius' in p.frame).toBe(false);
   });
 
   it('moves tongues saved at the old 0.5" default inset in to the new default, and keeps any other inset', () => {

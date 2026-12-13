@@ -2,7 +2,8 @@
 import type { Project } from '../model';
 import type { Pt, Shape } from './types';
 import { describeGaps, glyphsBeside, roundTips, splitHoles, type GapInfo } from './gaps';
-import { circle, cleanShapes, clipLines, difference, intersect, offset, opening, rect, ringBBox, ringLength, shapeArea, shapesArea, union } from './clip';
+import { circle, cleanShapes, clipLines, difference, intersect, offset, opening, pointInShape, rect, ringBBox, ringLength, shapeArea, shapesArea, union } from './clip';
+import { interiorPoint } from './connect';
 
 /** `gap`: a hole in the name (between letters, or a letter's counter), cut from L2 stock and glued into the pocket */
 export type Role = 'L1' | 'L2' | 'L3' | 's3b' | 's3c' | 'piece' | 'gap';
@@ -53,6 +54,11 @@ export interface L2Geom {
    * place. (Those between letters are glued back in: see `gaps`.)
    */
   dropped: Shape[];
+  /**
+   * The sharp tips of the frame at the pocket edge, trimmed back to `frame.cornerRadius` (see
+   * `roundPocketTips`). Left empty: the pocket edges beside them hold no piece.
+   */
+  trimmed: Shape[];
   holes: Pt[];
   holeShapes: Shape[];
   /** the name's holes (between letters, and counters), cut from L2 stock and glued into the pocket (parts of their own) */
@@ -78,19 +84,58 @@ export function buildL2(p: Project, W: number, H: number, pocket: Shape[], glyph
   const pocketCut = offset(pocketFilled, p.fit.pocketGap);
   const full = difference([rect(-o, 0, W + 2 * o, H)], [...pocketCut, ...holeShapes]);
   const { kept, dropped } = flimsyParts(full, p.frame.minWeb ?? 0);
+  // the frame's and the gap parts' outside corners are rounded, so no sharp tip snaps off
+  const r = p.frame.cornerRadius ?? 0;
+  const { region, trimmed } = roundPocketTips(kept, pocketCut, r);
   const g = p.fit.pocketGap;
   const between = dropped.filter((s) => glyphsBeside(s, glyphs, g + 0.25) >= 2);
   // a part cut off between letters: cut apart from the frame, with the pocket clearance to it
-  const bays = between.length ? difference(between, offset(kept, g)) : [];
+  const bays = between.length ? difference(between, offset(region, g)) : [];
   const { between: spaces, counters } = splitHoles(pocket, glyphs);
-  // every gap part has its outside corners rounded, so no sharp tip snaps off
-  const r = p.frame.gapRadius ?? 0;
   const gaps = [
     ...describeGaps(roundTips(offset(spaces, -g), r)).map((x) => ({ ...x, inPocket: true })),
     ...describeGaps(roundTips(offset(counters, -g), r)).map((x) => ({ ...x, inPocket: true, inLetter: true })),
     ...describeGaps(roundTips(bays, r)),
   ];
-  return { region: kept, dropped: dropped.filter((s) => !between.includes(s)), holes, holeShapes, gaps };
+  return { region, dropped: dropped.filter((s) => !between.includes(s)), trimmed, holes, holeShapes, gaps };
+}
+
+/**
+ * Rounds the frame's outside corners at the pocket edge to radius `r`: the sharp tips of L2 that
+ * reach into a letter's notches (between an M's legs, where two letters run together) would char on
+ * the laser and snap off when L2 is weeded and peeled. What a morphological opening at 2r takes away
+ * within reach of the pocket (`pocket`) is trimmed off, but only where it is a tip: a piece of it that
+ * meets the rest of the frame in one place. A strip thinner than 2r that joins the frame at both ends
+ * (between a dot's pocket and its stem, say) is a bridge, and stays, so the pocket keeps its shape;
+ * so do the frame's outer edges, which are nowhere near the pocket. Returns the frame and what was
+ * trimmed from it.
+ */
+export function roundPocketTips(region: Shape[], pocket: Shape[], r: number): { region: Shape[]; trimmed: Shape[] } {
+  const none = { region, trimmed: [] };
+  if (!(r > 0) || !region.length || !pocket.length) return none;
+  const open = opening(region, 2 * r);
+  // what the opening takes within reach of the pocket, less the hairlines it leaves along slanted edges
+  // (rounding to the integer grid) and the crumb each polyline vertex of a curve loses
+  const lost = opening(intersect(difference(region, open), offset(pocket, 2 * r + 0.05)), 0.02).filter((s) => shapeArea(s) > 1e-3);
+  if (!lost.length) return none;
+  // where each lost piece meets the frame that stays: a tip meets it once, a bridge twice
+  const eps = 0.02;
+  const contacts = intersect(offset(lost, eps), open)
+    .filter((s) => shapeArea(s) > 1e-4)
+    .map((s) => ({ at: interiorPoint(s), bb: ringBBox(s.outer) }));
+  const tips = lost.filter((c) => {
+    const b = ringBBox(c.outer);
+    const grown = offset([c], 2 * eps);
+    const n = contacts.filter(({ at, bb }) => bb.minX <= b.maxX + eps && b.minX - eps <= bb.maxX && bb.minY <= b.maxY + eps && b.minY - eps <= bb.maxY && grown.some((s) => pointInShape(at, s))).length;
+    return n === 1;
+  });
+  if (!tips.length) return none;
+  // grown a hair, so the cut reaches the pocket edge and leaves no film of frame between the two
+  const out = difference(region, offset(tips, eps / 2)).filter((s) => shapeArea(s) > 1e-3);
+  // a safety net: trimming tips never splits the frame or joins two of its holes
+  const holes = (ss: Shape[]) => ss.reduce((t, s) => t + s.holes.length, 0);
+  if (out.length !== region.length || holes(out) !== holes(region)) return none;
+  return { region: out, trimmed: tips };
 }
 
 /**
