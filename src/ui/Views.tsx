@@ -142,7 +142,7 @@ function NeckMark({ at, neck, color, fs, label }: { at: Pt; neck: number; color:
   );
 }
 
-/** Score lines and the engraving seen through the cover, drawn over the name. */
+/** The engraving seen through the cover, drawn over the name. */
 function Overlay({ d }: { d: Design }) {
   const W = d.W;
   const L3 = d.partIndex['L3'];
@@ -156,9 +156,6 @@ function Overlay({ d }: { d: Design }) {
   const frontEngrave = (L3?.engrave ?? []).filter(inside).map((s) => ({ outer: s.outer.map((q) => ({ x: W - q.x, y: q.y })), holes: s.holes.map((h) => h.map((q) => ({ x: W - q.x, y: q.y }))) }));
   return (
     <>
-      {(L3?.scores ?? []).map((l) => (
-        <path d={lineD(l)} stroke="#e00" stroke-width="0.4" fill="none" />
-      ))}
       <P shapes={frontEngrave} fill="#3a6fd8" fill-opacity="0.7" />
       {showDropped.value && <DroppedMarks shapes={d.dropped ?? []} />}
       <GapHover d={d} />
@@ -809,9 +806,6 @@ export function LayersView() {
       draw: (
         <>
           <P shapes={part(d, 'L3')} fill="#eef5f9" fill-opacity="0.6" stroke="#567" stroke-width="0.4" />
-          {(d.partIndex['L3']?.scores ?? []).map((l) => (
-            <path d={lineD(l)} stroke="#e00" stroke-width="0.5" />
-          ))}
         </>
       ),
     },
@@ -930,15 +924,12 @@ export function SheetsView() {
                     );
                   }
                   const fill = st?.clear ? '#cfe0ea' : st?.color;
-                  // engraving (blue) and score lines (red), as they go to the laser
+                  // engraving (blue), as it goes to the laser
                   const eng = pt.engrave.map((s) => ({ outer: s.outer.map(tf), holes: s.holes.map((h) => h.map(tf)) }));
                   const part = (
                     <>
                       <P shapes={shp} fill={fill} fill-opacity="0.85" stroke="#222" stroke-width="0.35" />
                       {eng.length > 0 && <P shapes={eng} fill="#3a6fd8" />}
-                      {pt.scores.map((l) => (
-                        <path d={lineD(l.map(tf))} stroke="#e00" stroke-width="0.4" fill="none" />
-                      ))}
                     </>
                   );
                   if (!pt.inner) return part;

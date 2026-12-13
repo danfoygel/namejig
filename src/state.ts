@@ -324,7 +324,7 @@ effect(() => {
   }, fast ? 60 : 250);
 });
 
-export function requestZip(coupon = false): Promise<Uint8Array> {
+export function requestZip(): Promise<Uint8Array> {
   if (engineDown) return Promise.reject(new Error(engineDown));
   const id = nextId++;
   return new Promise((res, rej) => {
@@ -333,7 +333,7 @@ export function requestZip(coupon = false): Promise<Uint8Array> {
       if (d) res(d);
       else rej(new Error(err));
     });
-    send({ type: 'export', id, project: project.value, coupon });
+    send({ type: 'export', id, project: project.value });
   });
 }
 

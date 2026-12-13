@@ -15,8 +15,6 @@ export interface Part {
   piece?: number;
   /** nominal material region after fit clearances (kerf is applied at export) */
   region: Shape[];
-  /** light score lines (open polylines) */
-  scores: Pt[][];
   /** filled engrave regions */
   engrave: Shape[];
   /** cut in place inside that part (its id), so it is not nested on its own */
@@ -190,7 +188,6 @@ export function buildFrame(p: Project, W: number, H: number, pocket: Shape[], en
     label: 'L1 backing',
     role: 'L1',
     region: difference([rect(0, 0, W, H)], holeShapes),
-    scores: [],
     engrave: [],
   });
 
@@ -199,12 +196,11 @@ export function buildFrame(p: Project, W: number, H: number, pocket: Shape[], en
     label: 'L2 frame',
     role: 'L2',
     region: l2.region,
-    scores: [],
     engrave: [],
   });
   // the gaps between letters: cut from L2 stock, each its own part, glued into the pocket
   l2.gaps.forEach((g, i) =>
-    parts.push({ id: `G${i + 1}`, label: `Gap ${i + 1}`, role: 'gap', region: [g.shape], scores: [], engrave: [], ...(g.inPocket ? { within: 'L2' } : {}) }),
+    parts.push({ id: `G${i + 1}`, label: `Gap ${i + 1}`, role: 'gap', region: [g.shape], engrave: [], ...(g.inPocket ? { within: 'L2' } : {}) }),
   );
 
   // L3 cover with U-slot tongues.
@@ -213,9 +209,11 @@ export function buildFrame(p: Project, W: number, H: number, pocket: Shape[], en
     cy0 = -c,
     ch = c + H + overrun;
   const slots: Shape[] = [];
-  const scores: Pt[][] = [];
   const yTip = H + t.tipGap;
   const yRoot = yTip + t.length;
+  // Each slot leg ends in a round relief hole centred on the bend line, its inner edge flush with the
+  // tongue's side so the root keeps its full width; the round end spreads the flex stress a square end gathers.
+  const rr = t.relief > 0 ? Math.max(t.relief, t.slot) / 2 : 0;
   for (let i = 0; i < t.count; i++) {
     const x = (W * (i + 1)) / (t.count + 1);
     const l = x - t.width / 2,
@@ -225,19 +223,15 @@ export function buildFrame(p: Project, W: number, H: number, pocket: Shape[], en
         rect(l - t.slot, yTip - t.slot, t.slot, yRoot - (yTip - t.slot)),
         rect(r, yTip - t.slot, t.slot, yRoot - (yTip - t.slot)),
         rect(l - t.slot, yTip - t.slot, t.width + 2 * t.slot, t.slot),
+        ...(rr ? [{ outer: circle(l - rr, yRoot, rr), holes: [] }, { outer: circle(r + rr, yRoot, rr), holes: [] }] : []),
       ]),
     );
-    scores.push([
-      { x: l, y: yRoot },
-      { x: r, y: yRoot },
-    ]);
   }
   parts.push({
     id: 'L3',
     label: 'L3 cover',
     role: 'L3',
     region: difference([rect(cx0, cy0, cw, ch)], [...holeShapes, ...slots]),
-    scores,
     // engraved on the back face as laid out, so it reads from the back (and mirrored from the front)
     engrave: engraveShapes,
   });
@@ -245,13 +239,13 @@ export function buildFrame(p: Project, W: number, H: number, pocket: Shape[], en
   // 3b strips: flank L2 (inner edge at -o - g/2), plus top crossbar.
   const sideH = H + overrun;
   parts.push(
-    { id: 's3b-top', label: '3b top stop', role: 's3b', region: [rect(cx0, -c, cw, c)], scores: [], engrave: [] },
-    { id: 's3b-left', label: '3b left', role: 's3b', region: [rect(cx0, 0, s - g / 2, sideH)], scores: [], engrave: [] },
-    { id: 's3b-right', label: '3b right', role: 's3b', region: [rect(W + o + g / 2, 0, s - g / 2, sideH)], scores: [], engrave: [] },
+    { id: 's3b-top', label: '3b top stop', role: 's3b', region: [rect(cx0, -c, cw, c)], engrave: [] },
+    { id: 's3b-left', label: '3b left', role: 's3b', region: [rect(cx0, 0, s - g / 2, sideH)], engrave: [] },
+    { id: 's3b-right', label: '3b right', role: 's3b', region: [rect(W + o + g / 2, 0, s - g / 2, sideH)], engrave: [] },
     // 3c strips: flank L1 (inner edge at -g/2), lip under L2's overhang.
-    { id: 's3c-top', label: '3c top stop', role: 's3c', region: [rect(cx0, -c, cw, c)], scores: [], engrave: [] },
-    { id: 's3c-left', label: '3c left', role: 's3c', region: [rect(cx0, 0, s + o - g / 2, sideH)], scores: [], engrave: [] },
-    { id: 's3c-right', label: '3c right', role: 's3c', region: [rect(W + g / 2, 0, s + o - g / 2, sideH)], scores: [], engrave: [] },
+    { id: 's3c-top', label: '3c top stop', role: 's3c', region: [rect(cx0, -c, cw, c)], engrave: [] },
+    { id: 's3c-left', label: '3c left', role: 's3c', region: [rect(cx0, 0, s + o - g / 2, sideH)], engrave: [] },
+    { id: 's3c-right', label: '3c right', role: 's3c', region: [rect(W + g / 2, 0, s + o - g / 2, sideH)], engrave: [] },
   );
 
   return { parts, cover: { x: cx0, y: cy0, w: cw, h: ch }, overrun, holes };

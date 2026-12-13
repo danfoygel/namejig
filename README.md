@@ -17,9 +17,8 @@ The design is built in five steps, walked in order with **Next**:
 5. **Frame & export**: frame, fit, sheets and engraving, then export.
 
 - **Export SVGs** gives one SVG per stock sheet, plus an assembly map and project.json.
-  - Colours: cut = black, engrave = blue, bend score = red.
+  - Colours: cut = black, engrave = blue.
   - Kerf is already baked in; turn LightBurn's kerf offset **off**.
-- Cut a **Test coupon** first to dial in kerf and clearances.
 
 See [SPEC.md](SPEC.md) for the full design.
 

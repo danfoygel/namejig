@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultProject } from '../src/model';
-import { buildL2 } from '../src/geom/frame';
-import { difference, offset, rect, shapesArea, union } from '../src/geom/clip';
+import { buildFrame, buildL2 } from '../src/geom/frame';
+import { difference, offset, pointInShape, rect, shapesArea, union } from '../src/geom/clip';
 import { extractJoints } from '../src/geom/piecing/joints';
 import type { Shape } from '../src/geom/types';
 
@@ -39,5 +39,42 @@ describe('L2 frame', () => {
     // the patch's 4 sides (~100 mm, less the slit) move from wall to counter
     expect(withWall.wall[0] - without.wall[0]).toBeGreaterThan(95);
     expect(without.counter[0] - withWall.counter[0]).toBeCloseTo(withWall.wall[0] - without.wall[0], 6);
+  });
+});
+
+describe('L3 cover tongues', () => {
+  const W = 120,
+    H = 60;
+  const l3 = (relief: number) => {
+    const p = defaultProject();
+    p.frame.tongue.count = 1;
+    p.frame.tongue.relief = relief;
+    const t = p.frame.tongue;
+    return { t, region: buildFrame(p, W, H, [], []).parts.find((pt) => pt.id === 'L3')!.region };
+  };
+  const solid = (region: Shape[], x: number, y: number) => region.some((s) => pointInShape({ x, y }, s));
+
+  it('ends each slot leg in a round relief hole on the bend line, outboard of the tongue', () => {
+    const { t, region } = l3(2.5);
+    const yRoot = H + t.tipGap + t.length;
+    const l = W / 2 - t.width / 2,
+      r = W / 2 + t.width / 2;
+    // the hole: past the slot's outer edge on the bend line, and below the square end the slot used to have
+    expect(solid(region, l - 2.2, yRoot)).toBe(false);
+    expect(solid(region, r + 2.2, yRoot)).toBe(false);
+    expect(solid(region, l - 1.25, yRoot + 1)).toBe(false);
+    // the tongue's root keeps its full width, and the cover below the hole is whole
+    expect(solid(region, l + 0.05, yRoot)).toBe(true);
+    expect(solid(region, r - 0.05, yRoot)).toBe(true);
+    expect(solid(region, l - 1.25, yRoot + 1.4)).toBe(true);
+  });
+
+  it('cuts square slot ends with relief off', () => {
+    const { t, region } = l3(0);
+    const yRoot = H + t.tipGap + t.length;
+    const l = W / 2 - t.width / 2;
+    expect(solid(region, l - 0.6, yRoot - 0.1)).toBe(false);
+    expect(solid(region, l - 0.6, yRoot + 0.1)).toBe(true);
+    expect(solid(region, l - 2.2, yRoot)).toBe(true);
   });
 });

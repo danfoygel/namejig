@@ -669,6 +669,15 @@ function FrameStep() {
         <Len label="Width" value={p.frame.tongue.width} min={3} onChange={(v) => update((q) => void (q.frame.tongue.width = v))} />
         <Len label="Length" value={p.frame.tongue.length} min={3} onChange={(v) => update((q) => void (q.frame.tongue.length = v))} />
         <Num label="Slot" unit="mm" value={p.frame.tongue.slot} step={0.1} min={0.2} onChange={(v) => update((q) => void (q.frame.tongue.slot = v))} />
+        <Num
+          label="Relief hole"
+          unit="mm"
+          value={p.frame.tongue.relief}
+          step={0.1}
+          min={0}
+          onChange={(v) => update((q) => void (q.frame.tongue.relief = v))}
+          title="Diameter of the round hole that ends each slot at the tongue's root, so the flex can't start a crack at a square slot end (0 = none)"
+        />
         <Len label="Root margin" value={p.frame.tongue.rootMargin} min={1} onChange={(v) => update((q) => void (q.frame.tongue.rootMargin = v))} />
         <Num label="Tip gap" unit="mm" value={p.frame.tongue.tipGap} step={0.1} min={0} onChange={(v) => update((q) => void (q.frame.tongue.tipGap = v))} title="How far below L2's bottom edge the tongue tip sits when seated" />
         <div class="label">Hanging holes (top corners)</div>
