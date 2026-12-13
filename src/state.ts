@@ -23,7 +23,7 @@ export const project = signal<Project>(load());
 export const design = signal<Design | null>(null);
 /** piece under the pointer, in the design view or the piece-size scatterplot (-1 = none) */
 export const hoverPiece = signal(-1);
-/** gap between letters under the pointer (index into design.gaps, -1 = none) */
+/** gap (between letters or inside one) under the pointer (index into design.gaps, -1 = none) */
 export const hoverGap = signal(-1);
 /** highlight the thin-necked parts cut out of the L2 frame (session only) */
 export const showDropped = signal(false);

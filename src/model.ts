@@ -136,7 +136,8 @@ export interface Project {
   materials: {
     bed: { w: number; h: number };
     stock: Stock[];
-    assign: { L1: string; L2: string; L3: string; s3b: string; s3c: string };
+    /** the stock each clear part is cut from; `gap`: the gap parts glued into L2's pocket */
+    assign: { L1: string; L2: string; L3: string; s3b: string; s3c: string; gap: string };
     spacing: number;
   };
   engrave: EngraveText[];
@@ -182,6 +183,7 @@ export function defaultProject(): Project {
       bed: { w: 24 * IN, h: 12 * IN },
       stock: [
         { id: 'clear', name: 'Clear', color: 'clear', clear: true, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 4, forPieces: false },
+        ADHESIVE_STOCK,
         { id: 'red', name: 'Red', color: '#e63946', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
         { id: 'orange', name: 'Orange', color: '#f4a261', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
         { id: 'yellow', name: 'Yellow', color: '#ffd166', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
@@ -189,13 +191,16 @@ export function defaultProject(): Project {
         { id: 'blue', name: 'Blue', color: '#277da1', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
         { id: 'purple', name: 'Purple', color: '#7b2cbf', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
       ],
-      assign: { L1: 'clear', L2: 'clear', L3: 'clear', s3b: 'clear', s3c: 'clear' },
+      assign: { L1: 'clear', L2: 'clear', L3: 'clear', s3b: 'clear', s3c: 'clear', gap: ADHESIVE_STOCK.id },
       spacing: 1.5,
     },
     engrave: [{ text: '', size: 0.25 * IN, where: 'bottom' }],
     ui: { units: 'in', step: 1, reached: 1 },
   };
 }
+
+/** Clear acrylic with an adhesive back: the gap parts, which are glued into L2's pocket. */
+export const ADHESIVE_STOCK: Stock = { id: 'clear-adhesive', name: 'Clear with adhesive', color: 'clear', clear: true, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: false };
 
 /** Fill in fields added after a project was saved. */
 export function migrate(p: Partial<Project>): Project {
@@ -210,6 +215,14 @@ export function migrate(p: Partial<Project>): Project {
   // The tongues' first default inset put them out near the corners; the default now sits them further in.
   const tg = p.frame?.tongue;
   if (tg && Math.abs(tg.inset - OLD_TONGUE_INSET) < 1e-9) p = { ...p, frame: { ...p.frame!, tongue: { ...tg, inset: TONGUE_INSET } } };
+  // The gap parts used to be cut from L2's stock; they now have a stock of their own, clear with an
+  // adhesive back, added to a saved list that lacks it (as thick as L2's, so they sit flush).
+  const m = p.materials;
+  if (m && !m.assign?.gap) {
+    const l2 = m.stock?.find((s) => s.id === m.assign?.L2);
+    const stock = m.stock?.some((s) => s.id === ADHESIVE_STOCK.id) ? m.stock : [...(m.stock ?? d.materials.stock), { ...ADHESIVE_STOCK, ...(l2 ? { thickness: l2.thickness, w: l2.w, h: l2.h } : {}) }];
+    p = { ...p, materials: { ...m, stock, assign: { ...d.materials.assign, ...m.assign, gap: ADHESIVE_STOCK.id } } };
+  }
   const merge = (a: any, b: any): any => {
     if (Array.isArray(a) || typeof a !== 'object' || a === null) return b === undefined ? a : b;
     const o: any = { ...a };

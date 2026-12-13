@@ -25,8 +25,13 @@ describe('gaps between letters', () => {
   it('cuts each gap as an L2 island, with its size and no neck when it has none', () => {
     const p = defaultProject();
     const l2 = buildL2(p, 100, 60, sil, glyphs);
-    expect(l2.gaps.length).toBe(1);
-    const g = l2.gaps[0];
+    // the space between the letters, then the O's counter: both glued into the pocket
+    expect(l2.gaps.length).toBe(2);
+    const [g, counter] = l2.gaps;
+    expect(g.inLetter).toBeFalsy();
+    expect(counter.inLetter).toBe(true);
+    expect(counter.w).toBeCloseTo(14 - 2 * p.fit.pocketGap, 1);
+    expect(counter.h).toBeCloseTo(24 - 2 * p.fit.pocketGap, 1);
     expect(g.w).toBeCloseTo(32 - 2 * p.fit.pocketGap, 1);
     expect(g.h).toBeCloseTo(24 - 2 * p.fit.pocketGap, 1);
     expect(g.neck).toBeNull();
@@ -34,21 +39,27 @@ describe('gaps between letters', () => {
     // it is a part of its own on the cut list, cut from the L2 stock; the frame is just the frame
     expect(l2.region).not.toContain(g.shape);
     const parts = buildFrame(p, 100, 60, sil, [], l2).parts;
-    const gap = parts.find((x) => x.role === 'gap');
-    expect(gap).toMatchObject({ id: 'G1', label: 'Gap 1', region: [g.shape] });
+    const gaps = parts.filter((x) => x.role === 'gap');
+    expect(gaps).toMatchObject([
+      { id: 'G1', label: 'Gap 1', region: [g.shape] },
+      { id: 'G2', label: 'Gap 2', region: [counter.shape] },
+    ]);
   });
 
-  it("cuts the counters and the gaps out of L2's pocket scrap, the gaps in place", () => {
+  it("cuts the gaps, counters included, out of L2's pocket scrap in place", () => {
     const p = defaultProject();
     const l2 = buildL2(p, 100, 60, sil, glyphs);
-    expect(l2.gaps[0].inPocket).toBe(true);
+    expect(l2.gaps.every((g) => g.inPocket)).toBe(true);
+    // on their own adhesive-backed sheet by default; cut in place when they share L2's stock
+    const own = buildFrame(p, 100, 60, sil, [], l2).parts;
+    for (const x of own.filter((x) => x.role === 'gap')) expect(x.within).toBeUndefined();
+    p.materials.assign.gap = p.materials.assign.L2;
     const parts = buildFrame(p, 100, 60, sil, [], l2).parts;
-    expect(parts.find((x) => x.role === 'gap')!.within).toBe('L2');
-    const cuts = scrapCuts(p, 100, 60, sil, glyphs, [sil], l2);
-    // the O's counter, with the pocket clearance all round
-    expect(cuts.counters.length).toBe(1);
-    expect(shapesArea(cuts.counters)).toBeCloseTo((14 - 2 * p.fit.pocketGap) * (24 - 2 * p.fit.pocketGap), 0);
-    expect(cuts.gaps).toEqual([l2.gaps[0].shape]);
+    for (const x of parts.filter((x) => x.role === 'gap')) expect(x.within).toBe('L2');
+    const cuts = scrapCuts(p, 100, 60, [sil], l2);
+    // the space between the letters and the O's counter, with the pocket clearance all round
+    expect(cuts.gaps).toEqual(l2.gaps.map((g) => g.shape));
+    expect(shapesArea([cuts.gaps[1]])).toBeCloseTo((14 - 2 * p.fit.pocketGap) * (24 - 2 * p.fit.pocketGap), 0);
     // one name: one piece of scrap, no seams
     expect(cuts.seams).toEqual([]);
   });
@@ -61,7 +72,7 @@ describe('gaps between letters', () => {
     const b = [rect(40, 20, 40, 30)];
     const pocket = union(a, b);
     const l2 = buildL2(p, 100, 60, pocket, [a, b]);
-    const cuts = scrapCuts(p, 100, 60, pocket, [a, b], [a, difference(b, a)], l2);
+    const cuts = scrapCuts(p, 100, 60, [a, difference(b, a)], l2);
     expect(cuts.seams.length).toBeGreaterThan(0);
     // the seam runs along the first bar's edge, from the pocket wall to the pocket wall
     const pts = cuts.seams.flat();
@@ -111,7 +122,7 @@ describe('gaps between letters', () => {
     const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
     expect(sum(glued.wall) - sum(open.wall)).toBeCloseTo(2 * (32 + 24), 0);
     expect(sum(open.counter) - sum(glued.counter)).toBeCloseTo(2 * (32 + 24), 0);
-    // the O's own counter stays a counter
+    // a hole left unfilled (here the O's counter) stays a counter
     expect(sum(glued.counter)).toBeCloseTo(2 * (14 + 24), 0);
   });
 });

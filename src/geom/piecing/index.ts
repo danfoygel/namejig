@@ -407,7 +407,7 @@ export function makePieces(sil: Silhouette, p: Project, progress: Progress = () 
   progress('Building pieces', 0.95);
   const pieces = assemblePieces(raw, adj, cuts, errors);
 
-  if (!lock.ok) errors.push(`Lock rule failed: ${lock.movable.length} piece(s) can slide or turn into a counter.`);
+  if (!lock.ok) errors.push(`Lock rule failed: ${lock.movable.length} piece(s) can slide or turn into an empty space.`);
   proof.ms = performance.now() - t0;
   progress('Done', 1);
   return { raw, pieces, name, joints: adj.joints, knobs, cuts, adj, lock, proof, failedJoints: failedIds, premerge, errors, warnings };

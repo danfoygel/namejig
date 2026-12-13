@@ -5,6 +5,7 @@ import type { Connected, Design } from '../pipeline';
 import { minKnobJoint } from '../geom/piecing/knobs';
 import { borderStock, laidOutNames, nameColors, type Project } from '../model';
 import type { Pt, Shape } from '../geom/types';
+import type { GapInfo } from '../geom/gaps';
 import { applyPlacement } from '../geom/nest';
 import { polyLen } from '../geom/piecing/joints';
 import { interiorPoint } from '../geom/connect';
@@ -47,7 +48,7 @@ function Backdrop({ d }: { d: Design }) {
           <line x1="0" y1="0" x2="0" y2="2.2" stroke={EMPTY_LINE} stroke-width="0.5" />
         </pattern>
       </defs>
-      {/* the frame's inner rings are empty: the pocket (counters, the spaces around the letters) and the hanging holes */}
+      {/* the frame's inner rings: the pocket (its holes are filled by the glued-in gaps, drawn over it) and the hanging holes */}
       <P shapes={l2Frame(d).flatMap((s) => s.holes.map((h) => ({ outer: h, holes: [] })))} fill="url(#emptyHatch)" />
       <P shapes={l2Frame(d)} fill={L2_FILL} stroke="#678" stroke-width="0.35" />
       <Gaps d={d} />
@@ -59,12 +60,15 @@ function Backdrop({ d }: { d: Design }) {
   );
 }
 
-/** L2's frame (without the gaps between letters). */
+/** L2's frame (without the glued-in gaps). */
 const l2Frame = (d: Design): Shape[] => part(d, 'L2');
 /** All of the L2 layer as assembled: the frame and the gaps glued into its pocket. */
 const l2Layer = (d: Design): Shape[] => [...part(d, 'L2'), ...(d.gaps ?? []).map((g) => g.shape)];
 
-/** Gaps between letters: L2 stock cut out and glued into the pocket, drawn solid with a dashed cut line. */
+/** Where a gap sits: inside a letter (a counter) or between letters. */
+const gapWhere = (g: GapInfo) => (g.inLetter ? 'inside a letter' : 'between letters');
+
+/** Gaps (the name's holes, between letters and inside them): L2 stock cut out and glued into the pocket, drawn solid with a dashed cut line. */
 function Gaps({ d }: { d: Design }) {
   const hover = hoverGap.value;
   return (
@@ -85,7 +89,9 @@ function Gaps({ d }: { d: Design }) {
           onMouseEnter={() => (hoverGap.value = i)}
           onMouseLeave={() => (hoverGap.value = -1)}
         >
-          <title>Gap {i + 1} between letters: cut from the L2 sheet and glued into the pocket</title>
+          <title>
+            Gap {i + 1} {gapWhere(g)}: cut from the L2 sheet and glued into the pocket
+          </title>
         </P>
       ))}
     </>
@@ -100,7 +106,7 @@ function gapStatus(d: Design) {
   if (!g) return null;
   return (
     <b class="hoverdims">
-      Gap {hoverGap.value + 1} between letters: {fmtLen(g.w)} × {fmtLen(g.h)} ·{' '}
+      Gap {hoverGap.value + 1} {gapWhere(g)}: {fmtLen(g.w)} × {fmtLen(g.h)} ·{' '}
       {g.neck === null ? (
         `no neck, ${fmtLen(g.thick)} at its thickest`
       ) : (
@@ -246,7 +252,7 @@ export function WordsView() {
       ) : d.approx ? (
         <span class="warn">quick estimate, working out the exact welds…</span>
       ) : (
-        'hover a word or a gap between letters for its size'
+        'hover a word or a gap for its size'
       ));
     if (!selGlyph) return 'click a letter to reshape it';
     const l = sel!;
@@ -478,7 +484,7 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
         >
           no-knob joints
         </Toggle>
-        <Toggle on={showLock} set={setShowLock} color={LOCK} count={lockPieces.length} title="Pieces that can slide or turn into a counter, and the knobless joints beside them">
+        <Toggle on={showLock} set={setShowLock} color={LOCK} count={lockPieces.length} title="Pieces that can slide or turn into an empty space (a hole too small to glue in, or a part of the frame cut away), and the knobless joints beside them">
           movable pieces
         </Toggle>
         <Toggle
@@ -594,7 +600,7 @@ export const THIN_NECK = '#c62828';
 const L2_FILL = '#dde7ee';
 const EMPTY_BG = '#fbfcfd';
 const EMPTY_LINE = '#b9c6d0';
-// gaps between letters: L2 stock glued into the pocket
+// gaps (between letters and inside them): L2 stock glued into the pocket
 const GAP_FILL = '#c4d7e6';
 const GAP_LINE = '#3d6a8e';
 const NECK = '#e0661a';
@@ -925,16 +931,21 @@ export function SheetsView() {
                     </>
                   );
                   if (!pt.inner) return part;
-                  // the scrap the pocket leaves: counters and seams cut through it, and the gaps
-                  // between letters cut in place, to be glued back into the pocket
-                  const inPlace = (d.gaps ?? []).map((g, i) => ({ g, i })).filter((x) => x.g.inPocket);
+                  // the scrap the pocket leaves: seams cut through it, and the name's holes cut out of it.
+                  // Those are the gap parts, to be glued back into the pocket, when they are cut from
+                  // L2's stock; else (cut from their own sheet) just scrap.
+                  const holes = (d.gaps ?? []).map((g, i) => ({ g, i })).filter((x) => x.g.inPocket);
+                  const inPlace = holes.filter(({ i }) => d.partIndex[`G${i + 1}`]?.within === 'L2');
+                  const scrapOnly = holes.filter((x) => !inPlace.includes(x)).map((x) => x.g.shape);
                   const tfs = (ss: Shape[]) => ss.map((s) => ({ outer: s.outer.map(tf), holes: s.holes.map((h) => h.map(tf)) }));
                   return (
                     <>
                       {part}
-                      <P shapes={tfs(pt.inner.counters)} fill="none" stroke="#222" stroke-width="0.35">
-                        <title>A letter's opening: cut out, so the scrap comes away shaped like the letters</title>
-                      </P>
+                      {scrapOnly.length > 0 && (
+                        <P shapes={tfs(scrapOnly)} fill="none" stroke="#222" stroke-width="0.35">
+                          <title>A hole in the name: cut out, so the scrap comes away shaped like the letters (its gap part is cut from its own sheet)</title>
+                        </P>
+                      )}
                       {pt.inner.seams.map((l) => (
                         <polyline points={l.map((q) => tf(q)).map((q) => `${q.x},${q.y}`).join(' ')} fill="none" stroke="#222" stroke-width="0.35">
                           <title>Seam between names: each name's scrap comes away as a piece of its own</title>
@@ -945,7 +956,9 @@ export function SheetsView() {
                         return (
                           <>
                             <P shapes={tfs([g.shape])} fill={GAP_FILL} stroke={GAP_LINE} stroke-width="0.35">
-                              <title>Gap {i + 1} between letters: cut in place from the pocket's scrap; glue it into the pocket where the design shows it</title>
+                              <title>
+                                Gap {i + 1} {gapWhere(g)}: cut in place from the pocket's scrap; glue it into the pocket where the design shows it
+                              </title>
                             </P>
                             <text
                               x={at.x}
@@ -1016,7 +1029,7 @@ export function ProofView() {
         <li>
           {r.lock.ok
             ? 'No piece can move: with the pocket wall still, no slide or turn of any piece or group of pieces is possible without pressing into a neighbour or the wall (checked to first order over every cut and wall edge).'
-            : 'Some pieces can move into a counter:'}
+            : 'Some pieces can move into an empty space:'}
         </li>
         {r.lock.movable.length > 0 && <li class="err">Can slide or turn (alone or together): pieces {r.lock.movable.map((i) => i + 1).join(', ')}</li>}
       </ul>

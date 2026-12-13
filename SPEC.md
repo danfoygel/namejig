@@ -15,6 +15,7 @@ Example numbers are from the original design (W = 10").
 | **L1 backing** | clear | W × H | Plain plate. |
 | **L2 frame** | clear | (W + 2·o) × H | Name pocket(s) cut out. `o` = overhang, default 0.25" → 10.5". Glued to L1, centered, top edges flush. |
 | **Pieces** | colored transparent | — | Same thickness as L2. Fill the pocket. |
+| **Gap parts** (G1, G2, …) | clear with an adhesive back | the name's holes | Same thickness as L2. The spaces between letters and the counters inside them (see Islands), stuck down to L1 in the pocket. |
 | **L3 cover** | clear | (W + 2·o + 2·s) × (H + crossbar + overrun) | `s` = default 0.25" → 11". Cut **front face up**. Text engraved on its **front** face, mirrored so it reads from the back; the bottom lines sit in the overrun strip under the L4 border. |
 | **L3b strips** | clear, thickness = L2 | side strips `s` wide + top crossbar | Glued under L3. Flank L2. |
 | **L3c strips** | clear, thickness = L1 | side strips `s + o` wide (0.5") + top crossbar | Glued under L3b. Flank L1; the inner `o` is a lip that hooks under L2's overhang → T-slot. |
@@ -30,10 +31,10 @@ Example numbers are from the original design (W = 10").
 **Hanging.** Two holes, one at each **top corner** of the body, through **all** layers (L4 + L3 + L2 + L1). They sit below the crossbar and inboard of the L2 overhang, so they never hit the side strips. Diameter and inset are settings, and the name must stay clear of them. While it hangs, the cord pins the assembly closed.
 
 **Islands.**
-- **Counters** (inside O, A, e, g…): empty space. The pieces must be designed to **interlock so that none can slide into a counter** (see "Lock rule" in §3). L2's cut list still cuts each counter out (with the pocket clearance all round), so the scrap the pocket leaves comes away shaped like the letters and can be used for something else.
-- **Pocket scrap**: besides the counters, the cut list cuts the spaces enclosed between letters out of that scrap, in place; those islands are the gap parts glued back into the pocket, so they are not cut again elsewhere. With several names, seams cut the scrap into one piece per name, along the lines that split the pieces between names (an overlap goes to the earlier name). Nothing else is nested into the pocket, so the scrap stays whole.
+- **Counters** (inside O, A, e, g…): filled. Each counter (less the pocket clearance all round) is a gap part, cut from the adhesive-backed clear sheet and stuck into the pocket like the spaces between letters, so its edge holds the pieces round it like the pocket wall (see "Lock rule" in §3). A counter under 1 mm² is too small to cut and stays empty.
+- **Pocket scrap**: the cut list cuts the name's holes (the spaces enclosed between letters and the counters) out of that scrap, in place, so the scrap comes away shaped like the letters. The gap parts themselves are cut from their own sheet, **clear with an adhesive back** (a stock of its own, "Gap parts" in the materials panel). If that is set to L2's own stock, the islands cut from the scrap are the gap parts, glued back into the pocket, and are not cut again elsewhere. With several names, seams cut the scrap into one piece per name, along the lines that split the pieces between names (an overlap goes to the earlier name). Nothing else is nested into the pocket, so the scrap stays whole.
 - **Detached marks** (i/j dots, accents): separate small pockets in L2, each with its own piece(s).
-- **Thin-necked frame**: a part of L2 that reaches the rest of the frame only through a neck narrower than **min frame neck** (default 3 mm, a setting; 0 turns it off) would snap off, so it is cut away with the pocket and treated like a counter: empty, and the pocket edges beside it hold no piece (the lock rule sees them as counter edges). The neck is found with a morphological opening of L2 at that width; parts it splits off from the main frame go, neck included, while thin tips of the main frame stay. A warning says how many parts were cut away.
+- **Thin-necked frame**: a part of L2 that reaches the rest of the frame only through a neck narrower than **min frame neck** (default 3 mm, a setting; 0 turns it off) would snap off, so it is cut away with the pocket and left empty: the pocket edges beside it hold no piece (the lock rule sees them as open edges). One between two letters is glued back in as a gap part; one in a bay of a single letter is not. The neck is found with a morphological opening of L2 at that width; parts it splits off from the main frame go, neck included, while thin tips of the main frame stay. A warning says how many parts were cut away.
 
 ## 2. Design workflow (UI)
 
@@ -107,7 +108,7 @@ Rules for all algorithms:
 - **Straight cuts.** Moving slivers and splitting at notches leave cuts that turn a corner partway, a step in what should be one line. Each cut between two pieces of the same word that strays more than 0.1 mm from the straight line between its ends is redrawn along that line, the material between the two changing sides, if both pieces stay whole and neither gets a thin part or a wrapped notch. Each piece changes at most once per pass.
 - These three passes and the tiny-piece merge (next rule) take turns, up to 3 rounds, since a merge can make a new sliver or a bent cut; the cuts are straightened once more at the end. Whenever two pieces are joined (a sliver move or a merge), gaps under 5 µm between them are bridged: cells clipped separately can round their shared cut a micron differently, and without the bridge their union falls in two and a hairline piece beside it could never merge.
 - Pieces smaller than 0.3 × size² are merged into their longest neighbour.
-- **Repair loop.** If a joint can't get a unique knob, both pieces across it are merged, as a batch (every failed joint in one round, each piece touched once). Only joints that need it are merged: every failed joint of at least 1.5 × minJoint, and failed shorter ones (soft contacts) only where they border a piece that can move (Lock rule, §3). A piece that can move with no failed joint of its own (every joint too short for any knob, the rest of its edge on a counter) is merged across its longest joint. A round that does not reduce the number of failed joints is undone, since it would only make pieces larger. Up to 3 rounds. Only one layout is built per run.
+- **Repair loop.** If a joint can't get a unique knob, both pieces across it are merged, as a batch (every failed joint in one round, each piece touched once). Only joints that need it are merged: every failed joint of at least 1.5 × minJoint, and failed shorter ones (soft contacts) only where they border a piece that can move (Lock rule, §3). A piece that can move with no failed joint of its own (every joint too short for any knob, the rest of its edge open) is merged across its longest joint. A round that does not reduce the number of failed joints is undone, since it would only make pieces larger. Up to 3 rounds. Only one layout is built per run.
 - **Try again.** A button (step 3) draws the connectors again on the same step-2 pieces in the background and switches to the new attempt only if it is strictly better: fewer joints without a unique knob, then fewer pieces that can move (Lock rule, §3). It never re-cuts the pieces: that is step 2's re-roll. The attempt number is saved with the project, so results are reproducible; changing anything the pieces depend on goes back to attempt 1.
 - When a name's pieces come out much larger than its piece size (average √area over 1.4 × the size), a warning gives the size they came out at.
 - **Soft contacts.** A joint shorter than 1.5 × minJoint that gets no provably unique knob may stay knobless, but only if the lock rule still holds without it. The certificate reports how many there are.
@@ -124,13 +125,13 @@ An optional frame of jigsaw pieces, `b` wide (a setting), glued round the front 
 - **Glue lines.** The outline of every border piece is engraved on L3 as a 0.4 mm line, on its front face (the face up when cut) as drawn, right where each piece goes. The lines stop 1 mm short of L3's own cut edges (outline, tongue slots, holes) and of the box round each line of text. The cut-sheet view shows the engraving.
 - Warnings when the band hides part of the name or of the top engraving (the band covers the frame's margins; widen them or narrow the border). The bottom engraving is meant to be under it.
 
-### Lock rule (no piece can move into a counter)
+### Lock rule (no piece can move into an empty space)
 
-Counters are open voids, so the pocket wall does not hold the inner edge of a piece that borders one. The pieces otherwise fill the pocket, so a piece that can move at all can only move into a counter. The rule is checked directly as rigid-body mobility, from the final cut curves and the pocket wall, not from knob counts:
+The name's holes are filled with glued-in gap parts, which hold like the pocket wall. What is left open is a hole too small to glue in (under 1 mm²) and a part of the frame cut away at a thin neck in a bay of one letter (Islands, §1); nothing holds a piece's edge there. The pieces otherwise fill the pocket, so a piece that can move at all can only move into one of those. The rule is checked directly as rigid-body mobility, from the final cut curves and the pocket wall, not from knob counts:
 
-- **Model.** Each piece gets a small in-plane motion: slide x, slide y and turn. Every straight edge of every cut and of the pocket wall forbids the two sides from pressing into each other (the wall stays still). This is exact to first order for polyline geometry: along a straight edge the condition is linear, so its two ends stand for all of it. Counters impose nothing.
+- **Model.** Each piece gets a small in-plane motion: slide x, slide y and turn. Every straight edge of every cut and of the pocket wall forbids the two sides from pressing into each other (the wall stays still). This is exact to first order for polyline geometry: along a straight edge the condition is linear, so its two ends stand for all of it. Open edges impose nothing.
 - **Locked** means the only allowed motion is no motion, for single pieces and for any group of pieces moving together. Lift-out is blocked by the cover and is not part of the check.
-- **Knobs need no special case.** A knob's undercut forbids pulling apart, so a knob joint holds its two pieces rigidly together by geometry. Equally, a knobless piece is fine when its shape holds it: it wraps around the counter, the wall wraps around it, or its cuts converge or bow so it cannot slide along them. A piece whose cuts run parallel toward a counter can slide into it, and is reported.
+- **Knobs need no special case.** A knob's undercut forbids pulling apart, so a knob joint holds its two pieces rigidly together by geometry. Equally, a knobless piece is fine when its shape holds it: the wall wraps around it, or its cuts converge or bow so it cannot slide along them. A piece whose cuts run parallel toward an open space can slide into it, and is reported.
 - **Solving.** Pairs held rigid by their joint alone are glued into one body. Bodies held still by the wall and by bodies already found still are fixed, one at a time. A remaining body that can move with everything around it still is movable. Each body left is then tested in a linear program over the free bodies around it, which finds motions that need several pieces to move together; a body proved still is fixed, and fixing resumes from it. The LP perturbs its zero bounds by ~10⁻⁹ so the simplex does not stall at the degenerate start.
 - **Every interior joint of at least 1.5 × minJoint carries a knob** regardless (see Piecing): that is about the puzzle holding together in the hand and about uniqueness, not about the frame.
 - A violation is a hard error listing the pieces that can move; the knobless joints beside them are highlighted. The repair loop merges across failed joints beside those pieces before giving up.
@@ -142,7 +143,7 @@ Counters are open voids, so the pocket wall does not hold the inner edge of a pi
 **Definitions.**
 - Every knobbed joint has a *cut* C: the whole curve between the two pieces, edge and tab together, from one end of the joint to the other.
 - A *clean fit* of two pieces along cuts i and j means a rigid motion M (rotation + translation, **with or without reflection**; reflection = flipped piece) puts C_i within the fit tolerance τ of C_j, in Hausdorff distance. A knob may seat in a wrong socket, but if the cuts around it differ by more than τ the pieces cannot lie flush, so it is not a clean fit.
-- One tolerance, **τ** (default 0.5 mm, a setting), above kerf + clearance (≈ 0.3 mm). It sets how many knobs a puzzle can hold: at 0.4″ pieces about 22 at 0.75 mm against about 47 at 0.5 mm, and every joint that gets none is merged away or left as a plain contact. Knobs go first to the joints the lock rule needs (long joints, and those of pieces bordering a counter).
+- One tolerance, **τ** (default 0.5 mm, a setting), above kerf + clearance (≈ 0.3 mm). It sets how many knobs a puzzle can hold: at 0.4″ pieces about 22 at 0.75 mm against about 47 at 0.5 mm, and every joint that gets none is merged away or left as a plain contact. Knobs go first to the joints the lock rule needs (long joints, and those of pieces bordering an open space).
 
 Tabs themselves are the plain classic shape, so they are not unique on their own: uniqueness comes from the whole cut. The classic generator's own jitter (±4 %) is too slight for that at τ = 0.75 mm, so cuts get three extra sources of variety that still look like a real puzzle: the overall bow, tab sizes from the minimum up to 2.2× it, and a tab anywhere from 30 % to 70 % along the edge. Tab size matters most: a 23 mm joint holds about 85 provably distinct cuts this way, against about 26 with sizes up to 1.4× and the classic 40–60 % placement. A cut and its mirror image count as the same, so only the size of the tab's offset helps, not its direction. (An earlier design proved the knob seats unique on their own, which needed hook-like asymmetric heads that are fragile to cut.)
 
@@ -193,15 +194,17 @@ Internal math in mm (×1000 integer scale for Clipper). The UI shows inches by d
 
 - **One SVG per physical sheet**, grouped by material + thickness + color:
   - clear sheet(s): L1, L2, L3, 3b strips, 3c strips;
+  - clear with adhesive: the gap parts;
   - one sheet set per piece color (the L4 border's pieces are on its colour's sheets).
 - **Materials panel** (page inputs, saved with the project):
   - laser bed size;
   - a stock list of sheets: color (clear or a named tint), width × height, and **measured thickness**.
 - **Thickness use**:
-  - Part depths come from the measured thickness of the sheet each part is assigned to (L1, L2, pieces, L3, 3b, 3c).
+  - Part depths come from the measured thickness of the sheet each part is assigned to (L1, L2, gap parts, pieces, L3, 3b, 3c).
   - Live warnings:
     - 3b sheet thinner than L2 or any piece sheet → the cover rides on the pieces / the slide binds;
     - piece sheet thicker than L2 → pieces stand proud;
+    - gap parts' sheet not as thick as L2 → they don't sit flush;
     - 3c thinner than L1 → the lip doesn't seat.
   - Suggest which clear sheet to use for which part.
 - **Nesting**: pieces are packed onto the stock sheets I entered (largest first, then offcuts), with free rotation, never beyond the bed size. Clear parts are nested the same way.
@@ -246,7 +249,7 @@ Internal math in mm (×1000 integer scale for Clipper). The UI shows inches by d
 
 ## 7. Decisions log
 
-- **Empty counters** → counters stay as voids; pieces interlock so none can move into one (Lock rule, §3).
+- **Counters** → filled with glued-in gap parts, like the spaces between letters; pieces still interlock so none can move into what is left open (Lock rule, §3).
 - **Cover tabs** → U-cut tongues inside L3.
 - **Bend line** → no score (a notch where the tongue flexes); the slots end in round relief holes instead.
 - **Sheet and bed sizes** → page inputs (materials panel, §4).

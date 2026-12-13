@@ -101,7 +101,7 @@ export interface Design {
   text: Shape[];
   /** the L4 border band (glued round the cover's front), when it is on; its pieces are the last in `pieces` */
   border: { ring: Shape; inner: Box; color: string } | null;
-  /** gaps between letters: islands cut from L2 stock and glued into the pocket (parts G1, G2, …) */
+  /** the name's holes (between letters, and counters): islands cut from L2 stock and glued into the pocket (parts G1, G2, …) */
   gaps: GapInfo[];
   partIndex: Record<string, Part>;
   coverSize: { w: number; h: number };
@@ -295,7 +295,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   // wall, and the lock rule has to know.
   const l2 = buildL2(p, sil0.W, sil0.H, sil0.shapes, sil0.glyphs.map((g) => g.shapes));
   const voids = offset(l2.dropped, p.fit.pocketGap + 0.05);
-  // a glued-in gap island holds the pieces around it: its hole in the silhouette is a wall
+  // a glued-in gap island (between letters or a counter) holds the pieces around it: its hole in the silhouette is a wall
   const walls = offset(l2.gaps.map((g) => g.shape), p.fit.pocketGap + 0.05);
   const sil: Silhouette = voids.length || walls.length ? { ...sil0, voids, walls } : sil0;
   if (l2.dropped.length)
@@ -547,15 +547,13 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   if (stage === 4) return done();
 
   // ---------- step 5: parts and cut sheets ----------
-  // L2's pocket leaves its scrap as one piece per name, with the letters' openings cut out
+  // L2's pocket leaves its scrap as one piece per name, with the name's holes (the gap parts) cut out in place
   const nameOrder = [...new Set(sil.words.map((w) => w.name))];
   const inner = cached(`scrap|${silKey}|${JSON.stringify([p.fit.pocketGap, p.frame])}`, () =>
     scrapCuts(
       p,
       sil.W,
       sil.H,
-      sil.shapes,
-      sil.glyphs.map((g) => g.shapes),
       nameOrder.map((n) => union(sil.words.filter((w) => w.name === n).flatMap((w) => w.shapes))),
       l2,
     ),
@@ -581,7 +579,10 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     warnings.push(`3b strips (${th(a.s3b)} mm) are thinner than L2/pieces (${Math.max(th(a.L2), pieceTh)} mm): the cover will bind.`);
   if (pieceTh > th(a.L2) + 0.05) warnings.push(`Piece sheets (${pieceTh} mm) are thicker than L2 (${th(a.L2)} mm): pieces stand proud.`);
   if (th(a.s3c) + 0.05 < th(a.L1)) warnings.push(`3c strips (${th(a.s3c)} mm) are thinner than L1 (${th(a.L1)} mm): the lip won't seat.`);
+  if (design.gaps.length && Math.abs(th(a.gap) - th(a.L2)) > 0.05)
+    warnings.push(`The gap parts' sheet (${th(a.gap)} mm) is not as thick as L2 (${th(a.L2)} mm): they won't sit flush with the frame.`);
   for (const role of ['L1', 'L2', 'L3', 's3b', 's3c'] as const) if (!stock(a[role])) errors.push(`No stock assigned for ${role}.`);
+  if (design.gaps.length && !stock(a.gap)) errors.push('No stock assigned for the gap parts.');
   const tg = p.frame.tongue;
   const reliefR = tg.relief > 0 ? Math.max(tg.relief, tg.slot) / 2 : 0;
   if (tg.count > 0 && reliefR + 1.5 > tg.rootMargin)
@@ -593,7 +594,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     const byStock = new Map<string, Part[]>();
     for (const part of parts) {
       if (part.within) continue; // cut in place inside another part
-      const sid = part.role === 'piece' ? colors[part.piece!] : a[(part.role === 'gap' ? 'L2' : part.role) as keyof typeof a];
+      const sid = part.role === 'piece' ? colors[part.piece!] : a[part.role as keyof typeof a];
       if (!sid) continue;
       if (!byStock.has(sid)) byStock.set(sid, []);
       byStock.get(sid)!.push(part);
@@ -705,7 +706,7 @@ export interface ExportFile {
 function placedItem(part: Part, pl: { rot: number; dx: number; dy: number }, kerf: number): SvgItem {
   const tf = (q: Pt) => applyPlacement(q, pl);
   const tShapes = (ss: Shape[]) => ss.map((s) => ({ outer: s.outer.map(tf), holes: s.holes.map((h) => h.map(tf)) }));
-  const islands = tShapes(offset(part.inner ? [...part.inner.counters, ...part.inner.gaps] : [], kerf / 2));
+  const islands = tShapes(offset(part.inner?.gaps ?? [], kerf / 2));
   return {
     cut: tShapes(offset(part.region, kerf / 2)),
     innerRings: islands.flatMap((s) => [s.outer, ...s.holes]),
@@ -754,7 +755,7 @@ export function assemblyMap(d: Design, p: Project): string {
   out.push(`<rect x="${f(pad)}" y="${f(pad)}" width="${f(c.w)}" height="${f(c.h)}" fill="none" stroke="#999" stroke-width="0.3"/>`);
   const L2 = d.partIndex['L2'];
   out.push(`<path d="${sh(L2.region)}" fill="#eef4f8" fill-rule="evenodd" stroke="#888" stroke-width="0.3"/>`);
-  // gaps between letters, numbered as on the cut sheets (G1, G2, …)
+  // the glued-in gaps (between letters and counters), numbered as on the cut sheets (G1, G2, …)
   d.gaps.forEach((g, i) => {
     out.push(`<path d="${sh([g.shape])}" fill="#c4d7e6" stroke="#3d6a8e" stroke-width="0.25"/>`);
     const bb = shapesBBox([g.shape]);
