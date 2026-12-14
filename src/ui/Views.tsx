@@ -3,7 +3,7 @@ import type { AcrylicScene } from './scene3d';
 import { design, hoverGap, hoverPiece, knoblessPieces, project, showDropped, showKnoblessPieces, showShortJoints, showThinNecks, smallPieces, status, thinNeckMin, thinNecks, update, view, type View } from '../state';
 import type { Connected, Design } from '../pipeline';
 import { minKnobJoint } from '../geom/piecing/knobs';
-import { borderStock, laidOutNames, nameChoices, nameColors, type Project } from '../model';
+import { borderStock, laidOutNames, nameChoices, nameColors, thicknessRules, type Project } from '../model';
 import type { Pt, Shape } from '../geom/types';
 import type { GapInfo } from '../geom/gaps';
 import { applyPlacement } from '../geom/nest';
@@ -936,8 +936,24 @@ export function SheetsView() {
   const d = design.value!;
   const p = project.value;
   const stock = (id: string) => p.materials.stock.find((s) => s.id === id);
+  const rules = thicknessRules(p, [...new Set(d.pieces.filter((pc) => !pc.border && pc.color).map((pc) => pc.color))], (d.gaps ?? []).length > 0);
+  const broken = rules.filter((r) => !r.ok).length;
   return (
     <div class="viewwrap sheets">
+      <div class={`thickrules ${broken ? 'bad' : ''}`}>
+        <div class="thickhead">
+          ⚠ Measure every sheet with calipers before cutting, and enter the thicknesses in Materials.{' '}
+          {broken ? `${broken} rule${broken === 1 ? ' is' : 's are'} broken by the thicknesses entered:` : 'These must hold:'}
+        </div>
+        <ul>
+          {rules.map((r) => (
+            <li class={r.ok ? 'ok' : 'bad'}>
+              <span class="mark">{r.ok ? '✔' : '✖'}</span> <b>{r.rule}</b>
+              <div class="muted small">{r.why}</div>
+            </li>
+          ))}
+        </ul>
+      </div>
       {d.nests.map((n) =>
         n.result.sheets.map((sh, si) => {
           const st = stock(n.stockId);

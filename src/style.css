@@ -665,3 +665,43 @@ table.palette tr.off input[type='color'],
 table.palette tr.off td.grow input {
   opacity: 0.45;
 }
+/* the thickness rules at the top of the cut sheets */
+.thickrules {
+  max-width: 720px;
+  margin-bottom: 14px;
+  padding: 8px 12px;
+  border: 1px solid #d9b100;
+  border-left-width: 4px;
+  border-radius: 4px;
+  background: #fff9e0;
+}
+.thickrules.bad {
+  border-color: #c0392b;
+  background: #fdecea;
+}
+.thickrules .thickhead {
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.thickrules ul {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+.thickrules li {
+  margin: 4px 0;
+}
+.thickrules li .mark {
+  display: inline-block;
+  width: 1.2em;
+}
+.thickrules li.ok .mark {
+  color: #2e7d32;
+}
+.thickrules li.bad .mark,
+.thickrules li.bad b {
+  color: #c0392b;
+}
+.thickrules li .small {
+  margin-left: 1.2em;
+}
