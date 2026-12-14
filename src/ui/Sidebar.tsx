@@ -8,7 +8,7 @@ import { Thumb } from './svg';
 import { KNOBLESS_PIECE, SHORT_JOINT, THIN_NECK } from './Views';
 import { PieceScatter } from './PieceScatter';
 import { editCounts } from './LetterEditor';
-import { borderStock, laidOutNames, nameChoices, nameColors, namePick, type Algorithm, type Arrangement, type Project, type SizingMode, type Step, type Stock } from '../model';
+import { borderStock, laidOutNames, nameChoices, nameColors, namePick, slotFit, stockLabel, TAPES, type Algorithm, type Arrangement, type Project, type SizingMode, type Step, type Stock, type TapeProduct } from '../model';
 
 const IN = 25.4;
 const ALG_LABEL: Record<string, string> = { stroke: 'Stroke-following', letter: 'Per letter', voronoi: 'Voronoi', grid: 'Grid' };
@@ -396,11 +396,11 @@ function BorderColour() {
       <Select
         label="Sheet"
         value={cur}
-        options={p.materials.stock.filter((s) => !s.adhesive).map((s) => ({ value: s.id, label: `${s.name}${named.has(s.id) ? ' (also on the names)' : ''}` }))}
+        options={p.materials.stock.filter((s) => !s.tape).map((s) => ({ value: s.id, label: `${s.name}${named.has(s.id) ? ' (also on the names)' : ''}` }))}
         onChange={(v) => update((q) => void (q.border.color = v))}
       />
       <div class="muted small">
-        Every border piece is cut from this colour, on an adhesive-backed sheet of it (“{p.materials.stock.find((s) => s.id === cur)?.name ?? ''} with adhesive”, added in step 5’s
+        Every border piece is cut from this colour, on a sheet of it with transfer tape on one side (“{p.materials.stock.find((s) => s.id === cur)?.name ?? ''} · 467MP on one side”, added in step 5’s
         materials), since the border is stuck to the cover. The names don’t use the colour (its cuts are proved unique among themselves only, so its colour is what tells its pieces apart). Click a
         border piece in the view to step through the colours.
       </div>
@@ -421,7 +421,7 @@ function ColoursStep() {
       used.set(pc.color, (used.get(pc.color) ?? 0) + 1);
       usedBy.set(`${pc.name}|${pc.color}`, (usedBy.get(`${pc.name}|${pc.color}`) ?? 0) + 1);
     }
-  const tinted = p.materials.stock.map((s, i) => ({ s, i })).filter(({ s }) => !s.clear && !s.adhesive);
+  const tinted = p.materials.stock.map((s, i) => ({ s, i })).filter(({ s }) => !s.clear && !s.tape);
   const multi = names.length > 1;
   // single colour mode: the colour each name wears (its pick, else the one it was dealt), by layout index
   const single = p.singleColor;
@@ -770,6 +770,7 @@ function FrameStep() {
               <th>H</th>
               <th>Qty</th>
               <th title="Use for pieces">Pc</th>
+              <th title="3M transfer tape laminated to the sheet before it is cut, on one face or both">Tape</th>
               <th />
             </tr>
           </thead>
@@ -793,10 +794,11 @@ function FrameStep() {
           <Select
             label={{ L1: 'L1 backing', L2: 'L2 frame', L3: 'L3 cover', s3b: '3b strips', s3c: '3c strips', gap: 'Gap parts' }[r]}
             value={p.materials.assign[r]}
-            options={p.materials.stock.map((s) => ({ value: s.id, label: `${s.name} (${s.thickness} mm)` }))}
+            options={p.materials.stock.map((s) => ({ value: s.id, label: `${stockLabel(s)} (${s.thickness} mm)` }))}
             onChange={(v) => update((q) => void (q.materials.assign[r] = v))}
           />
         ))}
+        <SlotFitNote />
       </Section>
 
       <Section title="Engraving (front of L3, reads from the back)">
@@ -856,6 +858,18 @@ function MinColorsNote() {
   );
 }
 
+/** How the backing fits the cover's slot front to back, tape counted, under the parts' sheet choices. */
+function SlotFitNote() {
+  const p = project.value;
+  const f = slotFit(p, p.materials.stock.filter((s) => s.forPieces).map((s) => s.id));
+  const mm = (x: number) => (Number.isFinite(x) ? `${+x.toFixed(2)} mm` : '?');
+  return (
+    <div class={`muted small ${f.l2Play < 0 || f.piecePlay < 0 ? 'warn' : ''}`} title="3b's thickness plus the transfer tape between L3 and 3c's lip, against L2 (and the pieces, which sit behind L2's tape)">
+      Cover slot: {mm(f.slot)} (3b + {mm(f.tape)} of tape). Play: {mm(f.l2Play)} for L2, {mm(f.piecePlay)} for the pieces.
+    </div>
+  );
+}
+
 function StockRow({ s, i }: { s: Stock; i: number }) {
   const set = (f: (x: Stock) => void) => update((q) => f(q.materials.stock[i]));
   const u = project.value.ui.units;
@@ -887,11 +901,34 @@ function StockRow({ s, i }: { s: Stock; i: number }) {
         <input type="number" step="1" value={s.qty} onChange={(e) => set((x) => void (x.qty = Math.max(0, parseInt((e.target as HTMLInputElement).value) || 0)))} />
       </td>
       <td>
-        {s.adhesive ? (
-          <span class="muted small" title="Backed with adhesive: for the parts that are glued on">adhesive</span>
+        {s.tape ? (
+          <span class="muted small" title="Taped: for the parts that are glued on, not for pieces">–</span>
         ) : (
           <input type="checkbox" checked={s.forPieces} onChange={() => set((x) => void (x.forPieces = !x.forPieces))} />
         )}
+      </td>
+      <td>
+        <select
+          class={`tapesel ${s.tape ? `tape${s.tape.sides}` : ''}`}
+          value={s.tape ? `${s.tape.product}/${s.tape.sides}` : ''}
+          title={s.tape ? `${s.tape.product} transfer tape on ${s.tape.sides === 2 ? 'both faces' : 'one face'}, laminated before cutting` : 'No transfer tape'}
+          onChange={(e) =>
+            set((x) => {
+              const v = (e.target as HTMLSelectElement).value;
+              if (!v) return void delete x.tape;
+              const [product, sides] = v.split('/');
+              x.tape = { product: product as TapeProduct, sides: sides === '2' ? 2 : 1 };
+              // a taped sheet is for glued-on parts, never for the pieces
+              x.forPieces = false;
+            })
+          }
+        >
+          <option value="">none</option>
+          {(Object.keys(TAPES) as TapeProduct[]).flatMap((t) => [
+            <option value={`${t}/1`}>{t.replace(/MP$/, '')} · 1 side</option>,
+            <option value={`${t}/2`}>{t.replace(/MP$/, '')} · 2 sides</option>,
+          ])}
+        </select>
       </td>
       <td>
         <button class="small" onClick={() => update((q) => void q.materials.stock.splice(i, 1))}>

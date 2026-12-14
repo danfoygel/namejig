@@ -381,6 +381,34 @@ table.stock input[type='color'] {
 table.stock input[type='checkbox'] {
   width: auto;
 }
+table.stock select.tapesel {
+  font-size: 11px;
+  padding: 1px 0;
+  max-width: 92px;
+}
+/* sheets that need transfer tape: one side and both sides told apart at a glance */
+.tape1 {
+  background: #fff3c4;
+  border-color: #d9b100;
+}
+.tape2 {
+  background: #ffd9c2;
+  border-color: #d9661f;
+}
+.tapebadge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border: 1px solid #c8ccd0;
+  border-radius: 9px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.tapebadge.tape1,
+.tapebadge.tape2 {
+  color: #3a2a00;
+  font-weight: 700;
+}
 .content {
   flex: 1;
   display: flex;

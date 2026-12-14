@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adhesiveFor, defaultProject, migrate, nameColors, syncAdhesiveSheets } from '../src/model';
+import { adhesiveFor, defaultProject, migrate, nameColors, slotFit, stockLabel, syncAdhesiveSheets } from '../src/model';
 
 describe('migrate', () => {
   it('turns per-name piece sizes into one design-wide piece size', () => {
@@ -50,22 +50,35 @@ describe('migrate', () => {
   const beforeAdhesive = () => {
     const old: any = JSON.parse(JSON.stringify(defaultProject()));
     old.version = 1;
-    old.materials.stock = old.materials.stock.filter((s: any) => s.id !== 'clear-adhesive');
+    old.materials.stock = old.materials.stock.filter((s: any) => !s.tape);
     old.materials.stock[0].thickness = 2.8;
     old.materials.assign = { L1: 'clear', L2: 'clear', L3: 'clear', s3b: 'clear', s3c: 'clear' };
     return old;
   };
 
-  it('gives a project saved before the adhesive sheet one, as thick as its L2, for every glued-on clear part', () => {
+  /** a project as saved in version 2: one "adhesive" sheet carrying every glued-on clear part */
+  const version2 = () => {
+    const old: any = JSON.parse(JSON.stringify(defaultProject()));
+    old.version = 2;
+    old.materials.stock = old.materials.stock.filter((s: any) => !s.tape);
+    old.materials.stock.push({ id: 'clear-adhesive', name: 'Clear with adhesive', color: 'clear', clear: true, thickness: 2.9, w: 300, h: 300, qty: 2, forPieces: false, adhesive: true });
+    old.materials.assign = { L1: 'clear', L2: 'clear-adhesive', L3: 'clear', s3b: 'clear-adhesive', s3c: 'clear-adhesive', gap: 'clear-adhesive' };
+    return old;
+  };
+
+  it('gives a project saved before the adhesive sheet taped sheets, as thick as its L2, for every glued-on clear part', () => {
     const old = beforeAdhesive();
     const p = migrate(old);
-    expect(p.version).toBe(2);
-    expect(p.materials.assign).toEqual({ L1: 'clear', L2: 'clear-adhesive', L3: 'clear', s3b: 'clear-adhesive', s3c: 'clear-adhesive', gap: 'clear-adhesive' });
-    const st = p.materials.stock.filter((s) => s.id === 'clear-adhesive');
-    expect(st).toHaveLength(1);
-    expect(st[0]).toMatchObject({ name: 'Clear with adhesive', clear: true, forPieces: false, adhesive: true, thickness: 2.8, qty: 2 });
+    expect(p.version).toBe(3);
+    // L2 and the gap parts on 467MP one side; 3b on 468MP both sides; 3c plain, with L1
+    expect(p.materials.assign).toEqual({ L1: 'clear', L2: 'clear-adhesive', L3: 'clear', s3b: 'clear-468', s3c: 'clear', gap: 'clear-adhesive' });
+    const at = (id: string) => p.materials.stock.filter((s) => s.id === id);
+    expect(at('clear-adhesive')).toHaveLength(1);
+    expect(at('clear-adhesive')[0]).toMatchObject({ name: 'Clear', clear: true, forPieces: false, tape: { product: '467MP', sides: 1 }, thickness: 2.8, qty: 2 });
+    expect(at('clear-adhesive')[0]).not.toHaveProperty('adhesive');
+    expect(at('clear-468')[0]).toMatchObject({ tape: { product: '468MP', sides: 2 }, thickness: 2.8 });
     // the rest of the saved list is kept
-    expect(p.materials.stock.length).toBe(old.materials.stock.length + 1);
+    expect(p.materials.stock.length).toBe(old.materials.stock.length + 2);
   });
 
   it('moves L2 and the strips onto an adhesive sheet saved for the gap parts alone', () => {
@@ -73,25 +86,40 @@ describe('migrate', () => {
     old.materials.stock.push({ id: 'clear-adhesive', name: 'Clear with adhesive', color: 'clear', clear: true, thickness: 3, w: 300, h: 300, qty: 1, forPieces: false });
     old.materials.assign.gap = 'clear-adhesive';
     const p = migrate(old);
-    expect(p.materials.assign).toMatchObject({ L2: 'clear-adhesive', s3b: 'clear-adhesive', s3c: 'clear-adhesive', gap: 'clear-adhesive' });
-    expect(p.materials.stock.filter((s) => s.id === 'clear-adhesive')).toMatchObject([{ adhesive: true, qty: 2 }]);
+    expect(p.materials.assign).toMatchObject({ L2: 'clear-adhesive', s3b: 'clear-468', s3c: 'clear', gap: 'clear-adhesive' });
+    expect(p.materials.stock.filter((s) => s.id === 'clear-adhesive')).toMatchObject([{ tape: { product: '467MP', sides: 1 }, qty: 2 }]);
+  });
+
+  it('splits a version 2 adhesive sheet: 467MP on one side for L2, 468MP on both for 3b, 3c plain', () => {
+    const p = migrate(version2());
+    expect(p.version).toBe(3);
+    expect(p.materials.assign).toEqual({ L1: 'clear', L2: 'clear-adhesive', L3: 'clear', s3b: 'clear-468', s3c: 'clear', gap: 'clear-adhesive' });
+    expect(p.materials.stock.find((s) => s.id === 'clear-adhesive')).toMatchObject({ name: 'Clear', tape: { product: '467MP', sides: 1 }, thickness: 2.9 });
+    expect(p.materials.stock.find((s) => s.id === 'clear-468')).toMatchObject({ name: 'Clear', tape: { product: '468MP', sides: 2 }, thickness: 2.9, w: 300, h: 300 });
+    // a border sheet saved as "Blue with adhesive" becomes Blue with 467MP on one side
+    const old = version2();
+    old.materials.stock.push({ id: 'blue-adhesive', name: 'Blue with adhesive', color: '#277da1', clear: false, thickness: 3, w: 300, h: 300, qty: 1, forPieces: false, adhesive: true, of: 'blue' });
+    old.border.on = true;
+    old.border.color = 'blue';
+    expect(adhesiveFor(migrate(old), 'blue')).toMatchObject({ id: 'blue-adhesive', name: 'Blue', tape: { product: '467MP', sides: 1 } });
   });
 
   it('leaves the sheets chosen in a current project alone', () => {
     const chose: any = JSON.parse(JSON.stringify(defaultProject()));
     chose.materials.assign.gap = 'clear';
     chose.materials.assign.L2 = 'clear';
-    expect(migrate(chose).materials.assign).toMatchObject({ gap: 'clear', L2: 'clear', s3b: 'clear-adhesive' });
+    expect(migrate(chose).materials.assign).toMatchObject({ gap: 'clear', L2: 'clear', s3b: 'clear-468', s3c: 'clear' });
   });
 
-  it('keeps an adhesive version of the border colour while the border is on', () => {
+  it('keeps a taped version of the border colour while the border is on', () => {
     const p = defaultProject();
     syncAdhesiveSheets(p);
     expect(p.materials.stock.filter((s) => s.of)).toEqual([]);
     p.border.on = true;
     p.border.color = 'blue';
     syncAdhesiveSheets(p);
-    expect(adhesiveFor(p, 'blue')).toMatchObject({ id: 'blue-adhesive', name: 'Blue with adhesive', color: '#277da1', adhesive: true, forPieces: false, of: 'blue' });
+    expect(adhesiveFor(p, 'blue')).toMatchObject({ id: 'blue-adhesive', name: 'Blue', color: '#277da1', tape: { product: '467MP', sides: 1 }, forPieces: false, of: 'blue' });
+    expect(stockLabel(adhesiveFor(p, 'blue')!)).toBe('Blue · 467MP on one side');
     // a second pass changes nothing; a new colour swaps it; off drops it
     const n = p.materials.stock.length;
     syncAdhesiveSheets(p);
@@ -99,11 +127,24 @@ describe('migrate', () => {
     p.border.color = 'red';
     syncAdhesiveSheets(p);
     expect(adhesiveFor(p, 'blue')).toBeUndefined();
-    expect(adhesiveFor(p, 'red')?.name).toBe('Red with adhesive');
+    expect(adhesiveFor(p, 'red')?.name).toBe('Red');
     expect(p.materials.stock.length).toBe(n);
     p.border.on = false;
     syncAdhesiveSheets(p);
     expect(p.materials.stock.filter((s) => s.of)).toEqual([]);
+  });
+
+  it('counts the tape in the cover slot: 3b plus two layers of 468MP', () => {
+    const p = defaultProject();
+    const f = slotFit(p, ['red']);
+    expect(f.tape).toBeCloseTo(0.26, 9);
+    expect(f.slot).toBeCloseTo(3.26, 9);
+    expect(f.l2Play).toBeCloseTo(0.26, 9);
+    // the pieces sit on L1, behind L2's 467MP
+    expect(f.piecePlay).toBeCloseTo(0.31, 9);
+    // a thicker piece sheet eats into that play
+    p.materials.stock.find((s) => s.id === 'red')!.thickness = 3.4;
+    expect(slotFit(p, ['red', 'blue']).piecePlay).toBeCloseTo(-0.09, 9);
   });
 
   it('keeps a saved design-wide piece size', () => {

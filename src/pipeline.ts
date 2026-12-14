@@ -1,5 +1,5 @@
 // End-to-end design pipeline (pure apart from font fetching). Runs in a Web Worker; also used by tests.
-import { adhesiveFor, borderStock, laidOutNames, layoutEdits, nameColors, type Arrangement, type Project, type Step } from './model';
+import { adhesiveFor, borderStock, laidOutNames, layoutEdits, nameColors, slotFit, stockLabel, tapeLayer, tapeSides, tapeText, type Arrangement, type Project, type Step, type Tape } from './model';
 import type { Pt, Shape } from './geom/types';
 import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/text';
 import { arrange, NOMINAL_EM, reshapeLetters, sizeAndPlace, type Silhouette } from './geom/layout';
@@ -576,17 +576,31 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     });
   });
 
-  // thickness checks
+  // thickness checks, counting the transfer tape (see slotFit)
   const stock = (id: string) => p.materials.stock.find((s) => s.id === id);
   const th = (id: string) => stock(id)?.thickness ?? NaN;
   const a = p.materials.assign;
-  const pieceTh = Math.max(...palette.map(th));
-  if (th(a.s3b) + 1e-9 < Math.max(th(a.L2), pieceTh))
-    warnings.push(`3b strips (${th(a.s3b)} mm) are thinner than L2/pieces (${Math.max(th(a.L2), pieceTh)} mm): the cover will bind.`);
-  if (pieceTh > th(a.L2) + 0.05) warnings.push(`Piece sheets (${pieceTh} mm) are thicker than L2 (${th(a.L2)} mm): pieces stand proud.`);
+  const sides = (id: string) => tapeSides(stock(id));
+  const fit = slotFit(p, palette);
+  const mm = (x: number) => +x.toFixed(2);
+  if (fit.l2Play < -1e-9)
+    warnings.push(`L2 (${th(a.L2)} mm) is thicker than the cover's slot (3b ${th(a.s3b)} mm + tape ${mm(fit.tape)} mm = ${mm(fit.slot)} mm): the cover will bind.`);
+  if (fit.piecePlay < -1e-9)
+    warnings.push(`The pieces (${fit.pieceThickness} mm) are thicker than the room under the cover (${mm(fit.pieceThickness + fit.piecePlay)} mm): the cover will bind.`);
+  const l2Face = th(a.L2) + (sides(a.L2) ? tapeLayer(stock(a.L2)) : 0);
+  if (fit.pieceThickness > l2Face + 0.05) warnings.push(`Piece sheets (${fit.pieceThickness} mm) are thicker than L2 and its tape (${mm(l2Face)} mm): pieces stand proud.`);
   if (th(a.s3c) + 0.05 < th(a.L1)) warnings.push(`3c strips (${th(a.s3c)} mm) are thinner than L1 (${th(a.L1)} mm): the lip won't seat.`);
-  if (design.gaps.length && Math.abs(th(a.gap) - th(a.L2)) > 0.05)
-    warnings.push(`The gap parts' sheet (${th(a.gap)} mm) is not as thick as L2 (${th(a.L2)} mm): they won't sit flush with the frame.`);
+  const gapFace = th(a.gap) + (sides(a.gap) ? tapeLayer(stock(a.gap)) : 0);
+  if (design.gaps.length && Math.abs(gapFace - l2Face) > 0.05)
+    warnings.push(`The gap parts and their tape (${mm(gapFace)} mm) are not as thick as L2 and its tape (${mm(l2Face)} mm): they won't sit flush with the frame.`);
+  // every glue line needs tape on one of its faces, and no tape may be left bare where something slides
+  if (!sides(a.L2) && !sides(a.L1)) warnings.push('Nothing sticks L2 to L1: cut L2 from a sheet with transfer tape on one side.');
+  if (sides(a.L2) > 1) warnings.push("L2's sheet has tape on both sides: the front layer would stick to the cover. Cut it from a sheet taped on one side.");
+  if (!sides(a.s3b) && !sides(a.L3)) warnings.push('Nothing sticks the 3b strips to L3: cut them from a sheet with transfer tape on both sides.');
+  if (sides(a.s3b) < 2 && !sides(a.s3c)) warnings.push('Nothing sticks the 3c strips to 3b: cut 3b from a sheet with transfer tape on both sides.');
+  if (sides(a.s3c))
+    warnings.push("The 3c strips' tape is left bare on their lip, where L2 slides: cut 3c from a plain sheet and 3b from one with tape on both sides.");
+  if (design.gaps.length && !sides(a.gap)) warnings.push('Nothing sticks the gap parts into the pocket: cut them from a sheet with transfer tape on one side.');
   for (const role of ['L1', 'L2', 'L3', 's3b', 's3c'] as const) if (!stock(a[role])) errors.push(`No stock assigned for ${role}.`);
   if (design.gaps.length && !stock(a.gap)) errors.push('No stock assigned for the gap parts.');
   const tg = p.frame.tongue;
@@ -734,18 +748,50 @@ export function exportFiles(d: Design, p: Project): ExportFile[] {
   const files: ExportFile[] = [];
   const stock = (id: string) => p.materials.stock.find((s) => s.id === id);
   let n = 0;
+  const list: string[] = [];
   for (const ns of d.nests) {
     ns.result.sheets.forEach((sheet, si) => {
       n++;
-      const items = ns.result.placements.filter((pl) => pl.sheet === si).map((pl) => placedItem(d.partIndex[pl.id], pl, p.fit.kerf));
+      const placed = ns.result.placements.filter((pl) => pl.sheet === si);
+      const items = placed.map((pl) => placedItem(d.partIndex[pl.id], pl, p.fit.kerf));
       const st = stock(ns.stockId);
-      const name = `sheet-${String(n).padStart(2, '0')}-${slug(st?.name ?? ns.stockId)}-${st?.thickness ?? ''}mm.svg`;
-      files.push({ name, data: svgDocument(sheet.w, sheet.h, items, undefined, `${st?.name} ${st?.thickness}mm sheet ${si + 1}`) });
+      const tape = st?.tape ? `-${slug(tapeText(st.tape).replace(' on ', ' '))}` : '';
+      const name = `sheet-${String(n).padStart(2, '0')}-${slug(st?.name ?? ns.stockId)}-${st?.thickness ?? ''}mm${tape}.svg`;
+      files.push({ name, data: svgDocument(sheet.w, sheet.h, items, undefined, `${st ? stockLabel(st) : ns.stockId} ${st?.thickness}mm sheet ${si + 1}`) });
+      list.push(
+        `${name}`,
+        `  ${st?.name ?? ns.stockId}, ${st?.thickness} mm, ${Math.round(sheet.w)} × ${Math.round(sheet.h)} mm`,
+        `  ${tapeNote(st?.tape)}`,
+        `  ${placed.map((pl) => d.partIndex[pl.id].label).join(', ')}`,
+        '',
+      );
     });
   }
+  files.push({ name: 'cut-list.txt', data: cutListText(list) });
   files.push({ name: 'assembly-map.svg', data: assemblyMap(d, p) });
   files.push({ name: 'project.json', data: JSON.stringify(p, null, 2) });
   return files;
+}
+
+/** What a sheet needs before it is cut, for the cut list. */
+function tapeNote(t: Tape | undefined): string {
+  if (!t) return 'No transfer tape.';
+  if (t.sides === 2) return `TRANSFER TAPE ON BOTH SIDES: laminate ${t.product} to both faces before cutting.`;
+  return `TRANSFER TAPE ON ONE SIDE: laminate ${t.product} to one face before cutting, and cut it taped face down.`;
+}
+
+function cutListText(sheets: string[]): string {
+  return [
+    'NameJig cut list',
+    '',
+    'Laminate the transfer tape to the sheets marked below before cutting, and cut them with its liner on.',
+    'A sheet taped on one side is cut taped face down: the parts are drawn as seen from the front, and',
+    'their tape goes on the back. 3b is taped on both sides: to L3 in front and to the plain 3c strips',
+    "behind. Once L2 is stuck to L1, rub the tape off L2's overhang (the edges past L1), where it slides",
+    "behind 3c's lip.",
+    '',
+    ...sheets,
+  ].join('\n');
 }
 
 function slug(s: string) {
