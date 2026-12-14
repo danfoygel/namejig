@@ -51,11 +51,34 @@ export interface Stock {
   qty: number;
   /** available as a piece colour */
   forPieces: boolean;
-  /** backed with adhesive: the sheet the glued-on parts are cut from (L2, 3b, 3c, gap parts, the L4 border) */
+  /** transfer tape laminated to the sheet before it is cut: the sheets the glued-on parts are cut from (L2 and the gap parts, 3b, the L4 border) */
+  tape?: Tape;
+  /** saved before version 3, when a glued-on sheet was just "adhesive"; `migrate` turns it into `tape` */
   adhesive?: boolean;
-  /** for an adhesive sheet added for the L4 border: the tinted sheet (id) it is the adhesive version of */
+  /** for a taped sheet added for the L4 border: the tinted sheet (id) it is the taped version of */
   of?: string;
 }
+
+/** 3M adhesive transfer tapes, by thickness (mm): 467MP is 2 mil, 468MP 5 mil. */
+export const TAPES = { '467MP': 0.05, '468MP': 0.13 } as const;
+export type TapeProduct = keyof typeof TAPES;
+/** Transfer tape on a sheet: which tape, on one face or both. */
+export interface Tape {
+  product: TapeProduct;
+  sides: 1 | 2;
+}
+
+/** "467MP on one side", "468MP on both sides". */
+export const tapeText = (t: Tape): string => `${t.product} on ${t.sides === 2 ? 'both sides' : 'one side'}`;
+
+/** A sheet's name with its tape, if it has any: "Clear · 468MP on both sides". */
+export const stockLabel = (s: Stock): string => (s.tape ? `${s.name} · ${tapeText(s.tape)}` : s.name);
+
+/** How many faces of a sheet carry tape (0 for a plain sheet). */
+export const tapeSides = (s: Stock | undefined): number => s?.tape?.sides ?? 0;
+
+/** The thickness of one layer of a sheet's tape, mm (0 for a plain sheet). */
+export const tapeLayer = (s: Stock | undefined): number => (s?.tape ? TAPES[s.tape.product] : 0);
 
 export interface EngraveText {
   text: string;
@@ -66,8 +89,8 @@ export interface EngraveText {
 }
 
 export interface Project {
-  /** 2: the glued-on clear parts (L2, 3b, 3c) are cut from the adhesive sheet */
-  version: 2;
+  /** 3: each glued-on sheet names its transfer tape and how many faces carry it; 3b is taped both sides, 3c is plain */
+  version: number;
   names: NameEntry[];
   font: { id: string; family: string; weight: number; ext: boolean };
   tracking: number; // em units
@@ -166,7 +189,7 @@ export const NOMINAL_EM = 100;
 
 export function defaultProject(): Project {
   return {
-    version: 2,
+    version: 3,
     names: [{ text: 'Olivia' }],
     font: { id: 'lilita-one', family: 'Lilita One', weight: 400, ext: true },
     tracking: -0.02,
@@ -194,8 +217,9 @@ export function defaultProject(): Project {
     materials: {
       bed: { w: 24 * IN, h: 12 * IN },
       stock: [
-        { id: 'clear', name: 'Clear', color: 'clear', clear: true, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 2, forPieces: false },
-        ADHESIVE_STOCK,
+        { id: 'clear', name: 'Clear', color: 'clear', clear: true, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 3, forPieces: false },
+        TAPE_467,
+        TAPE_468,
         { id: 'red', name: 'Red', color: '#e63946', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
         { id: 'orange', name: 'Orange', color: '#f4a261', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
         { id: 'yellow', name: 'Yellow', color: '#ffd166', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
@@ -203,8 +227,10 @@ export function defaultProject(): Project {
         { id: 'blue', name: 'Blue', color: '#277da1', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
         { id: 'purple', name: 'Purple', color: '#7b2cbf', clear: false, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: true },
       ],
-      // what is glued on is cut from the adhesive sheet: L2 (to L1), 3b (to L3), 3c (to 3b), the gap parts (into the pocket)
-      assign: { L1: 'clear', L2: ADHESIVE_STOCK.id, L3: 'clear', s3b: ADHESIVE_STOCK.id, s3c: ADHESIVE_STOCK.id, gap: ADHESIVE_STOCK.id },
+      // what is glued on is cut from a taped sheet: L2 (to L1) and the gap parts (into the pocket) from
+      // 467MP on one side; 3b from 468MP on both sides (to L3 in front, 3c behind), so 3c is plain and
+      // its lip, where L2 slides, has no tape on it
+      assign: { L1: 'clear', L2: TAPE_467.id, L3: 'clear', s3b: TAPE_468.id, s3c: 'clear', gap: TAPE_467.id },
       spacing: 1.5,
     },
     engrave: [{ text: '', size: 0.25 * IN, where: 'bottom' }],
@@ -212,28 +238,62 @@ export function defaultProject(): Project {
   };
 }
 
-/** Clear acrylic with an adhesive back, for the clear parts that are glued on: L2, the 3b and 3c strips, and the gap parts. */
-export const ADHESIVE_STOCK: Stock = { id: 'clear-adhesive', name: 'Clear with adhesive', color: 'clear', clear: true, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 2, forPieces: false, adhesive: true };
-
-/** The clear parts that are glued on, so cut from the adhesive sheet. */
-export const GLUED_CLEAR = ['L2', 's3b', 's3c', 'gap'] as const;
-
-/** The adhesive version of tinted sheet `id` (the L4 border is cut from it), if the stock list has one. */
-export const adhesiveFor = (p: Project, id: string): Stock | undefined => p.materials.stock.find((s) => s.adhesive && s.of === id);
+/** Clear acrylic with 467MP on one face, for L2 (stuck to L1) and the gap parts (stuck into the pocket). */
+export const TAPE_467: Stock = { id: 'clear-467', name: 'Clear', color: 'clear', clear: true, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: false, tape: { product: '467MP', sides: 1 } };
 
 /**
- * Keep an adhesive version of the L4 border's sheet in the stock list while the border is on (the
+ * Clear acrylic with 468MP on both faces, for the 3b strips: stuck to L3 in front and to the plain 3c
+ * strips behind. The two 5 mil layers deepen the cover's slot past 3b's own thickness, which is the
+ * play L2's overhang slides in.
+ */
+export const TAPE_468: Stock = { id: 'clear-468', name: 'Clear', color: 'clear', clear: true, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 1, forPieces: false, tape: { product: '468MP', sides: 2 } };
+
+/** The one adhesive sheet of versions 1 and 2, which carried every glued-on clear part. */
+const LEGACY_ADHESIVE: Stock = { id: 'clear-adhesive', name: 'Clear with adhesive', color: 'clear', clear: true, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 2, forPieces: false, adhesive: true };
+
+/** The tape on the L4 border's sheet: glued to the cover's front. */
+export const BORDER_TAPE: Tape = { product: '467MP', sides: 1 };
+
+/** The taped version of tinted sheet `id` (the L4 border is cut from it), if the stock list has one. */
+export const adhesiveFor = (p: Project, id: string): Stock | undefined => p.materials.stock.find((s) => s.tape && s.of === id);
+
+/**
+ * Keep a taped version of the L4 border's sheet in the stock list while the border is on (the
  * border is glued to the cover, so it is cut from it), and drop those no longer wanted. Changes `p` in place.
  */
 export function syncAdhesiveSheets(p: Project): void {
   const st = p.materials.stock;
   const want = p.border.on ? borderStock(p) : '';
-  const base = st.find((s) => s.id === want && !s.adhesive);
+  const base = st.find((s) => s.id === want && !s.tape);
   for (let i = st.length - 1; i >= 0; i--) if (st[i].of && st[i].of !== base?.id) st.splice(i, 1);
   if (!base || adhesiveFor(p, base.id)) return;
   let id = `${base.id}-adhesive`;
   while (st.some((s) => s.id === id)) id += '+';
-  st.push({ ...base, id, name: `${base.name} with adhesive`, qty: 1, forPieces: false, adhesive: true, of: base.id });
+  st.push({ ...base, id, qty: 1, forPieces: false, tape: { ...BORDER_TAPE }, of: base.id });
+}
+
+/**
+ * How the backing fits the cover's slot, front to back (mm). L2's overhang slides between L3's back
+ * face and the front of 3c's lip; that slot is 3b plus the tape between L3 and the lip (on 3b's faces,
+ * and on 3c's front if it has any). The pieces sit on L1 in the pocket, behind L2's tape. `pieces`:
+ * the piece sheets in use.
+ */
+export function slotFit(p: Project, pieces: string[]): { slot: number; tape: number; l2Play: number; piecePlay: number; pieceThickness: number } {
+  const st = (id: string) => p.materials.stock.find((s) => s.id === id);
+  const a = p.materials.assign;
+  const b = st(a.s3b),
+    c = st(a.s3c);
+  const tape = tapeLayer(b) * tapeSides(b) + (tapeSides(c) ? tapeLayer(c) : 0);
+  const slot = (b?.thickness ?? NaN) + tape;
+  const l2 = st(a.L2);
+  const pieceThickness = pieces.length ? Math.max(...pieces.map((id) => st(id)?.thickness ?? NaN)) : 0;
+  return {
+    slot,
+    tape,
+    l2Play: slot - (l2?.thickness ?? NaN),
+    piecePlay: slot + (tapeSides(l2) ? tapeLayer(l2) : 0) - pieceThickness,
+    pieceThickness,
+  };
 }
 
 /** Fill in fields added after a project was saved. */
@@ -257,12 +317,39 @@ export function migrate(p: Partial<Project>): Project {
     const assign = { ...d.materials.assign, ...m.assign };
     let stock = m.stock ?? d.materials.stock;
     const l2 = stock.find((s) => s.id === assign.L2);
-    for (const r of GLUED_CLEAR) if (r === 'gap' ? !m.assign?.gap : (p.version ?? 1) < 2) assign[r] = ADHESIVE_STOCK.id;
-    const sheet = stock.find((s) => s.id === ADHESIVE_STOCK.id);
+    for (const r of ['L2', 's3b', 's3c', 'gap'] as const) if (r === 'gap' ? !m.assign?.gap : (p.version ?? 1) < 2) assign[r] = LEGACY_ADHESIVE.id;
+    const sheet = stock.find((s) => s.id === LEGACY_ADHESIVE.id);
     // it now carries L2 and the strips as well as the gap parts: two sheets at least
-    if (sheet) stock = stock.map((s) => (s === sheet ? { ...s, adhesive: true, qty: Math.max(s.qty, ADHESIVE_STOCK.qty) } : s));
-    else stock = [...stock, { ...ADHESIVE_STOCK, ...(l2 ? { thickness: l2.thickness, w: l2.w, h: l2.h } : {}) }];
+    if (sheet) stock = stock.map((s) => (s === sheet ? { ...s, adhesive: true, qty: Math.max(s.qty, LEGACY_ADHESIVE.qty) } : s));
+    else stock = [...stock, { ...LEGACY_ADHESIVE, ...(l2 ? { thickness: l2.thickness, w: l2.w, h: l2.h } : {}) }];
     p = { ...p, version: 2, materials: { ...m, stock, assign } };
+  }
+  // Version 3: a glued-on sheet names its tape. An "adhesive" sheet becomes 467MP on one side (L2 and
+  // the gap parts stay on it); 3b moves to a sheet with 468MP on both sides, as thick as the one it was
+  // on, and 3c to a plain sheet (L1's), so no tape is left bare on its lip.
+  const m3 = p.materials;
+  if (m3?.stock && (p.version ?? 1) < 3) {
+    const assign = { ...d.materials.assign, ...m3.assign };
+    let stock: Stock[] = m3.stock.map(({ adhesive, ...s }) =>
+      adhesive && !s.tape ? { ...s, name: s.name.replace(/ with adhesive$/, ''), tape: { ...(s.of ? BORDER_TAPE : TAPE_467.tape!) } } : s,
+    );
+    const at = (id: string) => stock.find((s) => s.id === id);
+    const was3b = at(assign.s3b);
+    if (was3b?.tape) {
+      let two = stock.find((s) => s.tape?.product === '468MP' && s.tape.sides === 2 && Math.abs(s.thickness - was3b.thickness) < 1e-9);
+      if (!two) {
+        let id = TAPE_468.id;
+        while (at(id)) id += '+';
+        two = { ...TAPE_468, id, thickness: was3b.thickness, w: was3b.w, h: was3b.h };
+        stock = [...stock, two];
+      }
+      assign.s3b = two.id;
+    }
+    if (at(assign.s3c)?.tape) {
+      const plain = [at(assign.L1), ...stock].find((s) => s && s.clear && !s.tape);
+      if (plain) assign.s3c = plain.id;
+    }
+    p = { ...p, version: 3, materials: { ...m3, stock, assign } };
   }
   // Single colour mode used to take each name's colour from its ticks; a name ticked for just one keeps it.
   if (p.singleColor && p.colors && !p.colors.pick && p.materials?.stock) {

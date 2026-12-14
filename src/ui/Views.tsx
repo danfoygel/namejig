@@ -465,7 +465,7 @@ export function DesignView({ mode }: { mode: 'connectors' | 'colours' | 'overvie
   const cycle = (i: number) => {
     // the border is all one colour: step it through the tinted sheets (the names give up the one it takes)
     if (d.pieces[i].border) {
-      const opts = p.materials.stock.filter((s) => !s.clear && !s.adhesive).map((s) => s.id);
+      const opts = p.materials.stock.filter((s) => !s.clear && !s.tape).map((s) => s.id);
       const next = opts[(opts.indexOf(borderStock(p)) + 1) % opts.length];
       if (next && next !== borderStock(p)) update((q) => void (q.border.color = next));
       return;
@@ -946,6 +946,17 @@ export function SheetsView() {
             <div class="sheet">
               <div class="sheettitle">
                 <b>{st?.name}</b> {st?.thickness} mm · {fmtLen(sh.w)} × {fmtLen(sh.h)} · {Math.round(n.result.utilisation[si] * 100)}% used · {pls.length} parts
+                {st?.tape ? (
+                  <span
+                    class={`tapebadge tape${st.tape.sides}`}
+                    title={st.tape.sides === 2 ? 'Laminate the tape to both faces before cutting' : 'Laminate the tape to one face before cutting, and cut it taped face down: the parts are drawn as seen from the front'}
+                  >
+                    {st.tape.product} on {st.tape.sides === 2 ? 'BOTH sides' : 'ONE side'}
+                    {st.tape.sides === 1 ? ' · cut taped face down' : ''}
+                  </span>
+                ) : (
+                  <span class="tapebadge">no tape</span>
+                )}
               </div>
               <svg viewBox={`-2 -2 ${sh.w + 4} ${sh.h + 4}`} style={{ width: '100%', maxWidth: '520px' }}>
                 <rect x="0" y="0" width={sh.w} height={sh.h} fill={st?.clear ? '#eef4f7' : st?.color} fill-opacity={st?.clear ? 1 : 0.18} stroke="#888" stroke-width="0.6" />

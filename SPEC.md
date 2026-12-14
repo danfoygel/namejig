@@ -13,15 +13,20 @@ Example numbers are from the original design (W = 10").
 | Part | Material | Size | Notes |
 |---|---|---|---|
 | **L1 backing** | clear | W × H | Plain plate. |
-| **L2 frame** | clear with an adhesive back | (W + 2·o) × H | Name pocket(s) cut out. `o` = overhang, default 0.25" → 10.5". Glued to L1, centered, top edges flush. |
+| **L2 frame** | clear, 467MP on one side | (W + 2·o) × H | Name pocket(s) cut out. `o` = overhang, default 0.25" → 10.5". Glued to L1, centered, top edges flush. |
 | **Pieces** | colored transparent | — | Same thickness as L2. Fill the pocket. |
-| **Gap parts** (G1, G2, …) | clear with an adhesive back | the name's holes | Same thickness as L2. The spaces between letters and the counters inside them (see Islands), stuck down to L1 in the pocket. |
+| **Gap parts** (G1, G2, …) | clear, 467MP on one side | the name's holes | Same thickness as L2. The spaces between letters and the counters inside them (see Islands), stuck down to L1 in the pocket. |
 | **L3 cover** | clear | (W + 2·o + 2·s) × (H + crossbar + overrun) | `s` = default 0.25" → 11". Cut **front face up**. Text engraved on its **front** face, mirrored so it reads from the back; the bottom lines sit in the overrun strip under the L4 border. |
-| **L3b strips** | clear with an adhesive back, thickness = L2 | side strips `s` wide + top crossbar | Glued under L3. Flank L2. |
-| **L3c strips** | clear with an adhesive back, thickness = L1 | side strips `s + o` wide (0.5") + top crossbar | Glued under L3b. Flank L1; the inner `o` is a lip that hooks under L2's overhang → T-slot. |
-| **L4 border** (optional) | one tinted colour, with an adhesive back | a band `b` wide (default 1") round L3's outline | Jigsaw pieces glued to L3's **front** face, outer edge flush with the cover's. It covers the margins of the clear frame and the tongues (which are bent before it goes on). Its piece outlines are engraved on L3 to place them by. See §3, L4 border. |
+| **L3b strips** | clear, 468MP on both sides, thickness = L2 | side strips `s` wide + top crossbar | Stuck to L3 in front and to 3c behind. Flank L2. |
+| **L3c strips** | clear, plain, thickness = L1 | side strips `s + o` wide (0.5") + top crossbar | Stuck under 3b by 3b's back tape. Flank L1; the inner `o` is a lip that hooks under L2's overhang → T-slot. |
+| **L4 border** (optional) | one tinted colour, 467MP on one side | a band `b` wide (default 1") round L3's outline | Jigsaw pieces glued to L3's **front** face, outer edge flush with the cover's. It covers the margins of the clear frame and the tongues (which are bent before it goes on). Its piece outlines are engraved on L3 to place them by. See §3, L4 border. |
 
-**Adhesive.** Every part that is glued on is cut from a sheet with an adhesive back, so it is peeled and stuck rather than glued: L2 (to L1), the 3b strips (to L3), the 3c strips (to 3b), the gap parts (into the pocket) and the L4 border pieces (to L3's front). The clear ones come from **Clear with adhesive**; the border from an adhesive version of its colour's sheet ("Blue with adhesive"), which the materials list gains while the border is on (and loses when it is off or changes colour). Each is a sheet of its own in the materials panel, with its own size, thickness and count. L1, L3 and the names' pieces are plain sheets.
+**Transfer tape.** Every part that is glued on is cut from a sheet with 3M adhesive transfer tape laminated to it before cutting, so it is peeled and stuck rather than glued. Each sheet in the materials panel names its tape (467MP, 2 mil = 0.05 mm; 468MP, 5 mil = 0.13 mm) and whether it is on one face or both, and the sheets taped differently are cut lists of their own:
+- **467MP on one side**: L2 (to L1) and the gap parts (into the pocket), and the L4 border pieces (to L3's front) on a taped version of the border's colour, which the materials list gains while the border is on (and loses when it is off or changes colour). The parts are drawn as seen from the front and their tape goes on the back, so these sheets are cut **taped face down**.
+- **468MP on both sides**: the 3b strips, stuck to L3 in front and to 3c behind. So 3c is cut from a plain sheet and its lip, where L2 slides, has no tape on it. The two 5 mil layers are the slot's play (below).
+- L1, L3, 3c and the names' pieces are plain.
+
+L2's tape runs out past L1 onto its overhang, where it would drag on 3c's lip: once L2 is stuck to L1, it is rubbed off there.
 
 **Assembly / lock.**
 1. L1+L2 (glued) slide into the cover's T-slot from the bottom until the top edges hit the 3b/3c crossbar (stop).
@@ -33,12 +38,12 @@ Example numbers are from the original design (W = 10").
 **Hanging.** Two holes, one at each **top corner** of the body, through **all** layers (L4 + L3 + L2 + L1). They sit below the crossbar and inboard of the L2 overhang, so they never hit the side strips. Diameter and inset are settings, and the name must stay clear of them. While it hangs, the cord pins the assembly closed.
 
 **Islands.**
-- **Counters** (inside O, A, e, g…): filled. Each counter (less the pocket clearance all round) is a gap part, cut from the adhesive-backed clear sheet and stuck into the pocket like the spaces between letters, so its edge holds the pieces round it like the pocket wall (see "Lock rule" in §3). A counter under 1 mm² is too small to cut and stays empty.
+- **Counters** (inside O, A, e, g…): filled. Each counter (less the pocket clearance all round) is a gap part, cut from the clear sheet with 467MP on one side and stuck into the pocket like the spaces between letters, so its edge holds the pieces round it like the pocket wall (see "Lock rule" in §3). A counter under 1 mm² is too small to cut and stays empty.
 - **Rounded corners**: the outside corners of the gap parts, and of L2 where it meets the pocket, are rounded to the **corner radius** (default 1 mm, a setting; 0 keeps them sharp). Where two letters' outlines run together, or where L2 reaches up into a notch between a letter's legs (an M's, a W's), the acrylic ends in a sharp tip: a hairline that chars on the laser and snaps off when the part is weeded or its backing peeled. Rounded, it ends short of the point, which is left open.
   - *Gap parts*: each is rounded by a morphological opening at twice the radius. One too thin somewhere for the full radius (the opening would split it or wear it away) takes the largest of half, a quarter, … that keeps it whole, and under 0.05 mm stays sharp.
   - *L2*: what an opening of L2 at twice the radius takes away within reach of the pocket is trimmed off, but only where it is a tip, meeting the rest of the frame in one place. A strip thinner than that which joins the frame at both ends (between a dot's pocket and its stem, say) is a bridge and stays, so the pocket keeps its shape; L2's outer edges are never touched. The pocket edges beside a trimmed tip hold no piece (the lock rule sees them as open edges).
   - A project saved before the setting existed keeps sharp corners (radius 0), so its hand merges still apply.
-- **Pocket scrap**: the cut list cuts the name's holes (the spaces enclosed between letters and the counters) out of that scrap, in place, so the scrap comes away shaped like the letters. L2 and the gap parts are both cut from the adhesive sheet, so those islands are the gap parts, stuck back into the pocket, and are not cut again elsewhere. If "Gap parts" in the materials panel is set to a sheet other than L2's, they are nested on that sheet instead, and the islands cut from the scrap are just scrap. With several names, seams cut the scrap into one piece per name, along the lines that split the pieces between names (an overlap goes to the earlier name). Nothing else is nested into the pocket, so the scrap stays whole.
+- **Pocket scrap**: the cut list cuts the name's holes (the spaces enclosed between letters and the counters) out of that scrap, in place, so the scrap comes away shaped like the letters. L2 and the gap parts are both cut from the 467MP sheet, so those islands are the gap parts, stuck back into the pocket, and are not cut again elsewhere. If "Gap parts" in the materials panel is set to a sheet other than L2's, they are nested on that sheet instead, and the islands cut from the scrap are just scrap. With several names, seams cut the scrap into one piece per name, along the lines that split the pieces between names (an overlap goes to the earlier name). Nothing else is nested into the pocket, so the scrap stays whole.
 - **Detached marks** (i/j dots, accents): separate small pockets in L2, each with its own piece(s).
 - **Thin-necked frame**: a part of L2 that reaches the rest of the frame only through a neck narrower than **min frame neck** (default 3 mm, a setting; 0 turns it off) would snap off, so it is cut away with the pocket and left empty: the pocket edges beside it hold no piece (the lock rule sees them as open edges). One between two letters is glued back in as a gap part; one in a bay of a single letter is not. The neck is found with a morphological opening of L2 at that width; parts it splits off from the main frame go, neck included, while thin tips of the main frame stay (rounded to the corner radius, see Rounded corners). A warning says how many parts were cut away.
 
@@ -199,20 +204,25 @@ Internal math in mm (×1000 integer scale for Clipper). The UI shows inches by d
 ## 4. Output
 
 - **One SVG per physical sheet**, grouped by material + thickness + color:
-  - clear sheet(s): L1, L3;
-  - clear with adhesive: L2 (with the gap parts in its pocket), 3b strips, 3c strips;
+  - clear sheet(s): L1, L3, 3c strips;
+  - clear with 467MP on one side: L2 (with the gap parts in its pocket);
+  - clear with 468MP on both sides: 3b strips;
   - one sheet set per piece color;
-  - the L4 border's colour with adhesive: the border's pieces.
+  - the L4 border's colour with 467MP on one side: the border's pieces.
+- Each taped sheet's file name says its tape (`…-467mp-one-side.svg`, `…-468mp-both-sides.svg`), its cut-sheet view carries a badge, and `cut-list.txt` lists every sheet with its tape and parts.
 - **Materials panel** (page inputs, saved with the project):
   - laser bed size;
   - a stock list of sheets: color (clear or a named tint), width × height, and **measured thickness**.
 - **Thickness use**:
   - Part depths come from the measured thickness of the sheet each part is assigned to (L1, L2, gap parts, pieces, L3, 3b, 3c).
+  - The tape counts. The cover's slot, between L3's back and the front of 3c's lip, is 3b plus the tape between them (3b's two faces, and 3c's front if it had any): 3 mm + 2 × 0.13 mm = 3.26 mm by default, so L2's overhang has 0.26 mm of play. The pieces sit on L1, behind L2's tape, so they get that and 0.05 mm more. The materials panel shows both.
   - Live warnings:
-    - 3b sheet thinner than L2 or any piece sheet → the cover rides on the pieces / the slide binds;
-    - piece sheet thicker than L2 → pieces stand proud;
-    - gap parts' sheet not as thick as L2 → they don't sit flush;
-    - 3c thinner than L1 → the lip doesn't seat.
+    - L2 thicker than the slot → the slide binds; the pieces thicker than the room under the cover → the same;
+    - piece sheet thicker than L2 and its tape → pieces stand proud;
+    - gap parts and their tape not as thick as L2 and its tape → they don't sit flush;
+    - 3c thinner than L1 → the lip doesn't seat;
+    - a glue line with no tape on either face (L2–L1, 3b–L3, 3c–3b, the gap parts);
+    - tape on 3c (bare on its lip, where L2 slides) or on both sides of L2 (its front would stick to the cover).
   - Suggest which clear sheet to use for which part.
 - **Nesting**: pieces are packed onto the stock sheets I entered (largest first, then offcuts), with free rotation, never beyond the bed size. Clear parts are nested the same way.
 - SVG in real units (`width="…in"`). Operations are separated by **LightBurn palette colors**, with a configurable mapping. Defaults:

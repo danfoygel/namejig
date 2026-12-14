@@ -171,14 +171,25 @@ describe('pipeline', () => {
     expect(other.seg!.key).not.toBe(seg.key);
   });
 
-  it('cuts every glued-on clear part from the clear-with-adhesive sheet, the gap parts in L2\'s pocket', async () => {
+  it('cuts each glued-on clear part from a sheet taped as it needs, the gap parts in L2\'s pocket', async () => {
     const p = defaultProject();
     p.names = [{ text: 'Peggy Lee' }];
     const d = await computeDesign(p, () => {});
     const on = (sid: string) => (d.nests.find((n) => n.stockId === sid)?.result.placements.map((pl) => pl.id) ?? []).sort();
-    // L2 (stuck to L1) and the 3b and 3c strips (stuck to L3 and to 3b) on the adhesive sheet; L1 and L3 plain
-    expect(on('clear-adhesive')).toEqual(['L2', 's3b-left', 's3b-right', 's3b-top', 's3c-left', 's3c-right', 's3c-top', ...d.gaps.flatMap((g, i) => (g.inPocket ? [] : [`G${i + 1}`]))].sort());
-    expect(on('clear')).toEqual(['L1', 'L3']);
+    // L2 (stuck to L1) and the gap parts on 467MP one side; 3b (stuck to L3 and 3c) on 468MP both
+    // sides; L1, L3 and 3c plain
+    expect(on('clear-467')).toEqual(['L2', ...d.gaps.flatMap((g, i) => (g.inPocket ? [] : [`G${i + 1}`]))].sort());
+    expect(on('clear-468')).toEqual(['s3b-left', 's3b-right', 's3b-top']);
+    expect(on('clear')).toEqual(['L1', 'L3', 's3c-left', 's3c-right', 's3c-top']);
+    expect(d.warnings.filter((w) => /tape|stick|bind/i.test(w))).toEqual([]);
+    // the cut list marks the taped sheets, one side and both
+    const files = exportFiles(d, p);
+    expect(files.map((f) => f.name).filter((n) => n.startsWith('sheet-')).sort()).toEqual(
+      expect.arrayContaining([expect.stringMatching(/-clear-3mm-467mp-one-side\.svg$/), expect.stringMatching(/-clear-3mm-468mp-both-sides\.svg$/), expect.stringMatching(/-clear-3mm\.svg$/)]),
+    );
+    const list = files.find((f) => f.name === 'cut-list.txt')!.data;
+    expect(list).toContain('TRANSFER TAPE ON ONE SIDE: laminate 467MP');
+    expect(list).toContain('TRANSFER TAPE ON BOTH SIDES: laminate 468MP');
     // the gap parts, counters included, come out of L2's own pocket scrap on that sheet
     expect(d.gaps.filter((g) => g.inLetter).length).toBeGreaterThan(0);
     const inner = d.partIndex.L2.inner!;
@@ -189,10 +200,29 @@ describe('pipeline', () => {
     });
   });
 
+  it('warns when a glue line has no tape, when tape is left bare on 3c\'s lip, and when the slot is too shallow', async () => {
+    const p = defaultProject();
+    p.names = [{ text: 'Bo' }];
+    // the old way: 3b and 3c both on the one-sided sheet
+    p.materials.assign.s3b = 'clear-467';
+    p.materials.assign.s3c = 'clear-467';
+    const d = await computeDesign(p, () => {});
+    expect(d.warnings.join(' ')).toMatch(/3c strips' tape is left bare on their lip/);
+    // 3b taped one side and 3c plain: nothing holds 3c
+    p.materials.assign.s3c = 'clear';
+    const e = await computeDesign(p, () => {});
+    expect(e.warnings.join(' ')).toMatch(/Nothing sticks the 3c strips to 3b/);
+    // 3b on its two-sided sheet but thinner than L2 by more than the tape
+    p.materials.assign.s3b = 'clear-468';
+    p.materials.stock.find((s) => s.id === 'clear-468')!.thickness = 2.7;
+    const f = await computeDesign(p, () => {});
+    expect(f.warnings.join(' ')).toMatch(/L2 \(3 mm\) is thicker than the cover's slot \(3b 2\.7 mm \+ tape 0\.26 mm = 2\.96 mm\)/);
+  });
+
   it('puts every gap part on its own sheet when it is not L2\'s', async () => {
     const p = defaultProject();
     p.names = [{ text: 'Peggy Lee' }];
-    for (const r of ['L2', 's3b', 's3c'] as const) p.materials.assign[r] = 'clear';
+    p.materials.assign.L2 = 'clear';
     const d = await computeDesign(p, () => {});
     expect(d.gaps.length).toBeGreaterThan(0);
     // the counters are gap parts too ('Peggy Lee' has e, g, P counters)
@@ -200,7 +230,7 @@ describe('pipeline', () => {
     const gapIds = d.gaps.map((_, i) => `G${i + 1}`);
     for (const id of gapIds) expect(d.partIndex[id]).toMatchObject({ role: 'gap', label: `Gap ${id.slice(1)}` });
     const placedOn = (sid: string) => d.nests.find((n) => n.stockId === sid)?.result.placements.map((pl) => pl.id) ?? [];
-    expect(placedOn('clear-adhesive').sort()).toEqual([...gapIds].sort());
+    expect(placedOn('clear-467').sort()).toEqual([...gapIds].sort());
     for (const id of gapIds) expect(d.partIndex[id].within).toBeUndefined();
     // nothing else is on the adhesive sheet, and no gap part on the plain clear one
     expect(placedOn('clear').filter((id) => id.startsWith('G'))).toEqual([]);
@@ -226,7 +256,7 @@ describe('pipeline', () => {
         expect(placed).not.toContain(gapIds[i]);
       } else expect(placed).toContain(gapIds[i]);
     });
-    expect(d.nests.some((n) => n.stockId === 'clear-adhesive')).toBe(false);
+    expect(d.nests.some((n) => n.stockId === 'clear-467')).toBe(false);
     const sheet = exportFiles(d, p).find((f) => f.name.startsWith('sheet-01'))!;
     expect(sheet.data).toContain('id="cut-inner"');
   });
