@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { adhesiveFor, defaultProject, migrate, nameColors, slotFit, stockLabel, syncAdhesiveSheets } from '../src/model';
+import { adhesiveFor, defaultProject, migrate, nameColors, slotFit, stockLabel, syncAdhesiveSheets, thicknessRules } from '../src/model';
 
 describe('migrate', () => {
   it('turns per-name piece sizes into one design-wide piece size', () => {
@@ -145,6 +145,26 @@ describe('migrate', () => {
     // a thicker piece sheet eats into that play
     p.materials.stock.find((s) => s.id === 'red')!.thickness = 3.4;
     expect(slotFit(p, ['red', 'blue']).piecePlay).toBeCloseTo(-0.09, 9);
+  });
+
+  it('lists which sheets must be no thicker than which, checked against the measured thicknesses', () => {
+    const p = defaultProject();
+    const rules = thicknessRules(p, ['red', 'blue'], true);
+    expect(rules.map((r) => r.rule)).toEqual([
+      'L2 frame ≤ 3b strips + 0.26 mm',
+      'Every piece sheet ≤ 3b strips + 0.31 mm',
+      'Every piece sheet ≤ L2 frame + 0.10 mm',
+      'Gap-part sheet = L2 frame, to within 0.05 mm (tape included)',
+      'L1 backing ≤ 3c strips + 0.05 mm',
+    ]);
+    expect(rules.every((r) => r.ok)).toBe(true);
+    // a thick red sheet breaks both piece rules, and the reason names it
+    p.materials.stock.find((s) => s.id === 'red')!.thickness = 3.4;
+    const bad = thicknessRules(p, ['red', 'blue'], false);
+    expect(bad.filter((r) => !r.ok).map((r) => r.rule)).toEqual(['Every piece sheet ≤ 3b strips + 0.31 mm', 'Every piece sheet ≤ L2 frame + 0.10 mm']);
+    expect(bad[1].why).toContain('Thickest piece sheet Red 3.40 mm');
+    // no gap parts: no gap rule
+    expect(bad.some((r) => /Gap/.test(r.rule))).toBe(false);
   });
 
   it('keeps a saved design-wide piece size', () => {

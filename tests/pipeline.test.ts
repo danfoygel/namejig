@@ -190,6 +190,7 @@ describe('pipeline', () => {
     const list = files.find((f) => f.name === 'cut-list.txt')!.data;
     expect(list).toContain('TRANSFER TAPE ON ONE SIDE: laminate 467MP');
     expect(list).toContain('TRANSFER TAPE ON BOTH SIDES: laminate 468MP');
+    expect(list).toContain('[ok] L2 frame ≤ 3b strips + 0.26 mm');
     // the gap parts, counters included, come out of L2's own pocket scrap on that sheet
     expect(d.gaps.filter((g) => g.inLetter).length).toBeGreaterThan(0);
     const inner = d.partIndex.L2.inner!;

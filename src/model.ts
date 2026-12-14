@@ -296,6 +296,62 @@ export function slotFit(p: Project, pieces: string[]): { slot: number; tape: num
   };
 }
 
+/** One thickness rule for the cut list: `rule` in a line, `why` and the measured numbers, and whether it holds. */
+export interface ThicknessRule {
+  rule: string;
+  why: string;
+  ok: boolean;
+}
+
+/**
+ * Which sheets must be no thicker than which others, with the tape counted, checked against the
+ * measured thicknesses (the same limits as the build's warnings). `pieces`: the names' piece sheets
+ * in use; `gaps`: whether there are gap parts.
+ */
+export function thicknessRules(p: Project, pieces: string[], gaps: boolean): ThicknessRule[] {
+  const st = (id: string) => p.materials.stock.find((s) => s.id === id);
+  const a = p.materials.assign;
+  const th = (id: string) => st(id)?.thickness ?? NaN;
+  const mm = (x: number) => (Number.isFinite(x) ? `${x.toFixed(2)} mm` : '?');
+  const face = (id: string) => th(id) + (tapeSides(st(id)) ? tapeLayer(st(id)) : 0);
+  const f = slotFit(p, pieces);
+  const l2Tape = face(a.L2) - th(a.L2);
+  const thickest = pieces.reduce((m, id) => (th(id) > th(m) ? id : m), pieces[0] ?? '');
+  const pieceName = thickest ? `${st(thickest)?.name} ${mm(th(thickest))}` : 'none';
+  const out: ThicknessRule[] = [
+    {
+      rule: `L2 frame ≤ 3b strips + ${mm(f.tape)}`,
+      why: `L2 slides in the cover's slot: 3b plus the tape between L3 and 3c's lip. L2 ${mm(th(a.L2))}, slot ${mm(f.slot)}: ${mm(f.l2Play)} of play. Thicker, and the cover binds.`,
+      ok: f.l2Play >= -1e-9,
+    },
+  ];
+  if (pieces.length)
+    out.push(
+      {
+        rule: `Every piece sheet ≤ 3b strips + ${mm(f.tape + (tapeSides(st(a.L2)) ? tapeLayer(st(a.L2)) : 0))}`,
+        why: `The pieces sit on L1 under the cover, behind L2's tape. Thickest piece sheet ${pieceName}, room ${mm(f.pieceThickness + f.piecePlay)}. Thicker, and the cover binds.`,
+        ok: f.piecePlay >= -1e-9,
+      },
+      {
+        rule: `Every piece sheet ≤ L2 frame + ${mm(l2Tape + 0.05)}`,
+        why: `L2's tape${l2Tape ? ` (${mm(l2Tape)})` : ''} plus 0.05 mm. Thickest piece sheet ${pieceName}, L2 ${mm(th(a.L2))}. Thicker, and the pieces stand proud of the frame.`,
+        ok: f.pieceThickness <= face(a.L2) + 0.05,
+      },
+    );
+  if (gaps)
+    out.push({
+      rule: 'Gap-part sheet = L2 frame, to within 0.05 mm (tape included)',
+      why: `The gap parts sit in the pocket level with the frame and hold the pieces like its wall. Gap parts and tape ${mm(face(a.gap))}, L2 and tape ${mm(face(a.L2))}.`,
+      ok: Math.abs(face(a.gap) - face(a.L2)) <= 0.05,
+    });
+  out.push({
+    rule: 'L1 backing ≤ 3c strips + 0.05 mm',
+    why: `3c flanks L1 and its lip hooks behind L2. L1 ${mm(th(a.L1))}, 3c ${mm(th(a.s3c))}. Thicker, and the lip won't seat.`,
+    ok: th(a.s3c) + 0.05 >= th(a.L1),
+  });
+  return out;
+}
+
 /** Fill in fields added after a project was saved. */
 export function migrate(p: Partial<Project>): Project {
   const d = defaultProject();

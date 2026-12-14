@@ -1,5 +1,5 @@
 // End-to-end design pipeline (pure apart from font fetching). Runs in a Web Worker; also used by tests.
-import { adhesiveFor, borderStock, laidOutNames, layoutEdits, nameColors, slotFit, stockLabel, tapeLayer, tapeSides, tapeText, type Arrangement, type Project, type Step, type Tape } from './model';
+import { adhesiveFor, borderStock, laidOutNames, layoutEdits, nameColors, slotFit, stockLabel, tapeLayer, tapeSides, tapeText, thicknessRules, type Arrangement, type Project, type Step, type Tape, type ThicknessRule } from './model';
 import type { Pt, Shape } from './geom/types';
 import { loadFont, layoutText, type LoadedFont, type TextLayout } from './geom/text';
 import { arrange, NOMINAL_EM, reshapeLetters, sizeAndPlace, type Silhouette } from './geom/layout';
@@ -767,7 +767,8 @@ export function exportFiles(d: Design, p: Project): ExportFile[] {
       );
     });
   }
-  files.push({ name: 'cut-list.txt', data: cutListText(list) });
+  const rules = thicknessRules(p, [...new Set(d.pieces.filter((pc) => !pc.border && pc.color).map((pc) => pc.color))], d.gaps.length > 0);
+  files.push({ name: 'cut-list.txt', data: cutListText(list, rules) });
   files.push({ name: 'assembly-map.svg', data: assemblyMap(d, p) });
   files.push({ name: 'project.json', data: JSON.stringify(p, null, 2) });
   return files;
@@ -780,9 +781,12 @@ function tapeNote(t: Tape | undefined): string {
   return `TRANSFER TAPE ON ONE SIDE: laminate ${t.product} to one face before cutting, and cut it taped face down.`;
 }
 
-function cutListText(sheets: string[]): string {
+function cutListText(sheets: string[], rules: ThicknessRule[]): string {
   return [
     'NameJig cut list',
+    '',
+    'THICKNESS RULES: measure every sheet with calipers before cutting. These must hold:',
+    ...rules.flatMap((r) => [`  [${r.ok ? 'ok' : 'BROKEN'}] ${r.rule}`, `         ${r.why}`]),
     '',
     'Laminate the transfer tape to the sheets marked below before cutting, and cut them with its liner on.',
     'A sheet taped on one side is cut taped face down: the parts are drawn as seen from the front, and',
