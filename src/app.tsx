@@ -1,7 +1,7 @@
 import { design, download, goStep, project, requestZip, showDropped, status, trial, update, view } from './state';
 import { STEPS, Sidebar } from './ui/Sidebar';
 import { DROPPED, Views } from './ui/Views';
-import { defaultProject } from './model';
+import { applySettings, defaultProject, exportSettings, isSettingsFile } from './model';
 import { migrate } from './state';
 import { connected, DROPPED_NOTE } from './pipeline';
 
@@ -18,7 +18,8 @@ export function App() {
       alert(`Export failed: ${(e as Error).message}`);
     }
   };
-  const importJson = () => {
+  /** Ask for a .json file and hand its parsed contents to `use`. */
+  const pickJson = (what: string, use: (data: unknown) => void) => {
     const inp = document.createElement('input');
     inp.type = 'file';
     inp.accept = '.json,application/json';
@@ -26,13 +27,17 @@ export function App() {
       const f = inp.files?.[0];
       if (!f) return;
       try {
-        project.value = migrate(JSON.parse(await f.text()));
+        use(JSON.parse(await f.text()));
       } catch (e) {
-        alert(`Could not read project: ${(e as Error).message}`);
+        alert(`Could not read ${what}: ${(e as Error).message}`);
       }
     };
     inp.click();
   };
+  const importSettings = (data: unknown) => update((q) => void Object.assign(q, applySettings(q, data)));
+  // a settings file opened as a project would lose the names: apply it as settings instead
+  const importJson = () => pickJson('project', (data) => (isSettingsFile(data) ? importSettings(data) : (project.value = migrate(data as object))));
+  const exportSettingsJson = () => download(JSON.stringify(exportSettings(p), null, 2), 'namejig-settings.json', 'application/json');
   const step = p.ui.step;
   const conn = connected(d) && step >= 3 ? d : null;
   const certified = !!conn && conn.pieceResult.proof.ok && conn.pieceResult.lock.ok && !conn.errors.length;
@@ -89,6 +94,18 @@ export function App() {
           {p.ui.units === 'in' ? 'in' : 'mm'}
         </button>
         <button onClick={importJson}>Open…</button>
+        <button
+          title="Save every setting, from all the steps (font, size, layout, pieces, knobs, colours, frame, fit, sheets, engraving), to a file. The names and the letters, pieces and colours changed by hand are left out."
+          onClick={exportSettingsJson}
+        >
+          Export settings
+        </button>
+        <button
+          title="Load the settings from a settings file (or a saved project.json) into this design. The names, and the letters, pieces and colours changed by hand, stay as they are."
+          onClick={() => pickJson('settings', importSettings)}
+        >
+          Import settings…
+        </button>
         <button
           onClick={() => {
             if (confirm('Reset all settings to defaults?')) project.value = defaultProject();

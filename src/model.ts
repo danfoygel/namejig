@@ -490,3 +490,63 @@ export function borderStock(p: Project): string {
   if (p.border.color && st.some((s) => s.id === p.border.color)) return p.border.color;
   return st.filter((s) => s.forPieces).at(-1)?.id ?? '';
 }
+
+/** Marks a settings file (as opposed to a whole project). */
+export const SETTINGS_KIND = 'namejig-settings';
+
+/** A settings file: the project's settings, from every step, without the design itself. */
+export interface SettingsFile {
+  kind: typeof SETTINGS_KIND;
+  version: number;
+  settings: Partial<Project>;
+}
+
+/**
+ * The project's settings, without what belongs to this one design: the names, the letters reshaped
+ * by hand, the pieces merged or coloured by hand (they are keyed to the pieces they were made on),
+ * and where the user is in the steps (the units are kept).
+ */
+function settingsOf(p: Partial<Project>): Partial<Project> {
+  const { names: _n, letterEdits: _e, ...s } = structuredClone(p);
+  if (s.piecing) {
+    const { merges: _m, mergeKey: _mk, ...piecing } = s.piecing;
+    s.piecing = piecing as Project['piecing'];
+  }
+  if (s.colors) {
+    const { overrides: _o, overrideKey: _ok, ...colors } = s.colors;
+    s.colors = colors as Project['colors'];
+  }
+  if (s.ui) s.ui = { units: s.ui.units } as Project['ui'];
+  return s;
+}
+
+/** The settings file for project `p`. */
+export function exportSettings(p: Project): SettingsFile {
+  return { kind: SETTINGS_KIND, version: p.version, settings: settingsOf(p) };
+}
+
+/** Is `data` a settings file (rather than a whole project)? */
+export const isSettingsFile = (data: unknown): data is SettingsFile =>
+  !!data && typeof data === 'object' && (data as SettingsFile).kind === SETTINGS_KIND && typeof (data as SettingsFile).settings === 'object';
+
+/**
+ * Project `cur` with the settings read from `data`: a settings file, or a whole project (a saved
+ * project.json, whose names and hand edits are then left out). `cur` keeps its names, its letter,
+ * merge and colour edits, and its place in the steps. A setting the file lacks takes its default,
+ * and a file saved by an older version is brought up to date as a project would be.
+ */
+export function applySettings(cur: Project, data: unknown): Project {
+  let s: Partial<Project>;
+  if (isSettingsFile(data)) s = { version: data.version, ...data.settings };
+  else if (data && typeof data === 'object' && !Array.isArray(data) && ['font', 'piecing', 'materials', 'frame'].some((k) => k in data)) s = data as Partial<Project>;
+  else throw new Error('this is not a NameJig settings or project file');
+  const out = migrate({ ...settingsOf(s), names: structuredClone(cur.names), letterEdits: structuredClone(cur.letterEdits) });
+  out.piecing.merges = structuredClone(cur.piecing.merges);
+  out.piecing.mergeKey = cur.piecing.mergeKey;
+  out.colors.overrides = structuredClone(cur.colors.overrides);
+  out.colors.overrideKey = cur.colors.overrideKey;
+  out.ui.step = cur.ui.step;
+  out.ui.reached = cur.ui.reached;
+  syncAdhesiveSheets(out);
+  return out;
+}
