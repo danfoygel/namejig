@@ -150,4 +150,18 @@ describe('spring tongues', () => {
     p.frame.tongue.count = 1;
     expect(tongueXs(p, W)).toEqual([W / 2]);
   });
+
+  it('can be turned off: no slots in L3, and the cover keeps its size', () => {
+    const p = defaultProject();
+    const W = 254;
+    const on = buildFrame(p, W, 150, [], []);
+    p.frame.tongue.on = false;
+    expect(tongueXs(p, W)).toEqual([]);
+    const off = buildFrame(p, W, 150, [], []);
+    expect(off.cover).toEqual(on.cover);
+    // the only holes left in L3 are the hanging holes; with the tongues on, their slots are holes too
+    const l3Holes = (f: typeof on) => f.parts.find((q) => q.id === 'L3')!.region.reduce((n, s) => n + s.holes.length, 0);
+    expect(l3Holes(off)).toBe(off.holes.length);
+    expect(l3Holes(on)).toBeGreaterThan(off.holes.length);
+  });
 });
