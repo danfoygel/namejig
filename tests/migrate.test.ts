@@ -69,7 +69,7 @@ describe('migrate', () => {
   it('gives a project saved before the adhesive sheet taped sheets, as thick as its L2, for every glued-on clear part', () => {
     const old = beforeAdhesive();
     const p = migrate(old);
-    expect(p.version).toBe(3);
+    expect(p.version).toBe(4);
     // L2 and the gap parts on 467MP one side; 3b on 468MP both sides; 3c plain, with L1
     expect(p.materials.assign).toEqual({ L1: 'clear', L2: 'clear-adhesive', L3: 'clear', s3b: 'clear-468', s3c: 'clear', gap: 'clear-adhesive' });
     const at = (id: string) => p.materials.stock.filter((s) => s.id === id);
@@ -92,16 +92,16 @@ describe('migrate', () => {
 
   it('splits a version 2 adhesive sheet: 467MP on one side for L2, 468MP on both for 3b, 3c plain', () => {
     const p = migrate(version2());
-    expect(p.version).toBe(3);
+    expect(p.version).toBe(4);
     expect(p.materials.assign).toEqual({ L1: 'clear', L2: 'clear-adhesive', L3: 'clear', s3b: 'clear-468', s3c: 'clear', gap: 'clear-adhesive' });
     expect(p.materials.stock.find((s) => s.id === 'clear-adhesive')).toMatchObject({ name: 'Clear', tape: { product: '467MP', sides: 1 }, thickness: 2.9 });
     expect(p.materials.stock.find((s) => s.id === 'clear-468')).toMatchObject({ name: 'Clear', tape: { product: '468MP', sides: 2 }, thickness: 2.9, w: 300, h: 300 });
-    // a border sheet saved as "Blue with adhesive" becomes Blue with 467MP on one side
+    // a border sheet saved as "Blue with adhesive" becomes Blue with 468MP on one side
     const old = version2();
     old.materials.stock.push({ id: 'blue-adhesive', name: 'Blue with adhesive', color: '#277da1', clear: false, thickness: 3, w: 300, h: 300, qty: 1, forPieces: false, adhesive: true, of: 'blue' });
     old.border.on = true;
     old.border.color = 'blue';
-    expect(adhesiveFor(migrate(old), 'blue')).toMatchObject({ id: 'blue-adhesive', name: 'Blue', tape: { product: '467MP', sides: 1 } });
+    expect(adhesiveFor(migrate(old), 'blue')).toMatchObject({ id: 'blue-adhesive', name: 'Blue', tape: { product: '468MP', sides: 1 } });
   });
 
   it('leaves the sheets chosen in a current project alone', () => {
@@ -111,6 +111,23 @@ describe('migrate', () => {
     expect(migrate(chose).materials.assign).toMatchObject({ gap: 'clear', L2: 'clear', s3b: 'clear-468', s3c: 'clear' });
   });
 
+  it("moves a version 3 border sheet from 467MP to 468MP, and leaves L2's 467MP and a later choice alone", () => {
+    const old: any = JSON.parse(JSON.stringify(defaultProject()));
+    old.version = 3;
+    old.border.on = true;
+    old.border.color = 'blue';
+    syncAdhesiveSheets(old);
+    old.materials.stock.find((s: any) => s.of === 'blue').tape = { product: '467MP', sides: 1 };
+    const p = migrate(old);
+    expect(p.version).toBe(4);
+    expect(adhesiveFor(p, 'blue')?.tape).toEqual({ product: '468MP', sides: 1 });
+    expect(p.materials.stock.find((s) => s.id === 'clear-467')?.tape).toEqual({ product: '467MP', sides: 1 });
+    // picked by hand in a version 4 project: kept
+    const chose: any = JSON.parse(JSON.stringify(p));
+    chose.materials.stock.find((s: any) => s.of === 'blue').tape = { product: '467MP', sides: 1 };
+    expect(adhesiveFor(migrate(chose), 'blue')?.tape).toEqual({ product: '467MP', sides: 1 });
+  });
+
   it('keeps a taped version of the border colour while the border is on', () => {
     const p = defaultProject();
     syncAdhesiveSheets(p);
@@ -118,8 +135,8 @@ describe('migrate', () => {
     p.border.on = true;
     p.border.color = 'blue';
     syncAdhesiveSheets(p);
-    expect(adhesiveFor(p, 'blue')).toMatchObject({ id: 'blue-adhesive', name: 'Blue', color: '#277da1', tape: { product: '467MP', sides: 1 }, forPieces: false, of: 'blue' });
-    expect(stockLabel(adhesiveFor(p, 'blue')!)).toBe('Blue · 467MP on one side');
+    expect(adhesiveFor(p, 'blue')).toMatchObject({ id: 'blue-adhesive', name: 'Blue', color: '#277da1', tape: { product: '468MP', sides: 1 }, forPieces: false, of: 'blue' });
+    expect(stockLabel(adhesiveFor(p, 'blue')!)).toBe('Blue · 468MP on one side');
     // a second pass changes nothing; a new colour swaps it; off drops it
     const n = p.materials.stock.length;
     syncAdhesiveSheets(p);

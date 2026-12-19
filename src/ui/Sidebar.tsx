@@ -8,7 +8,7 @@ import { Thumb } from './svg';
 import { KNOBLESS_PIECE, SHORT_JOINT, THIN_NECK } from './Views';
 import { PieceScatter } from './PieceScatter';
 import { editCounts } from './LetterEditor';
-import { borderStock, laidOutNames, nameChoices, nameColors, namePick, slotFit, stockLabel, TAPES, type Algorithm, type Arrangement, type Project, type SizingMode, type Step, type Stock, type TapeProduct } from '../model';
+import { BORDER_TAPE, borderStock, laidOutNames, nameChoices, nameColors, namePick, slotFit, stockLabel, TAPES, tapeText, type Algorithm, type Arrangement, type Project, type SizingMode, type Step, type Stock, type TapeProduct } from '../model';
 
 const IN = 25.4;
 const ALG_LABEL: Record<string, string> = { stroke: 'Stroke-following', letter: 'Per letter', voronoi: 'Voronoi', grid: 'Grid' };
@@ -400,7 +400,7 @@ function BorderColour() {
         onChange={(v) => update((q) => void (q.border.color = v))}
       />
       <div class="muted small">
-        Every border piece is cut from this colour, on a sheet of it with transfer tape on one side (“{p.materials.stock.find((s) => s.id === cur)?.name ?? ''} · 467MP on one side”, added in step 5’s
+        Every border piece is cut from this colour, on a sheet of it with transfer tape on one side (“{p.materials.stock.find((s) => s.id === cur)?.name ?? ''} · {tapeText(BORDER_TAPE)}”, added in step 5’s
         materials), since the border is stuck to the cover. The names don’t use the colour (its cuts are proved unique among themselves only, so its colour is what tells its pieces apart). Click a
         border piece in the view to step through the colours.
       </div>
