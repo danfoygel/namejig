@@ -19,10 +19,11 @@ Example numbers are from the original design (W = 10").
 | **L3 cover** | clear | (W + 2·o + 2·s) × (H + crossbar + overrun) | `s` = default 0.25" → 11". Cut **front face up**. Text engraved on its **front** face, mirrored so it reads from the back; the bottom lines sit in the overrun strip under the L4 border. |
 | **L3b strips** | clear, 468MP on both sides, thickness = L2 | side strips `s` wide + top crossbar | Stuck to L3 in front and to 3c behind. Flank L2. |
 | **L3c strips** | clear, plain, thickness = L1 | side strips `s + o` wide (0.5") + top crossbar | Stuck under 3b by 3b's back tape. Flank L1; the inner `o` is a lip that hooks under L2's overhang → T-slot. |
-| **L4 border** (optional) | one tinted colour, 467MP on one side | a band `b` wide (default 1") round L3's outline | Jigsaw pieces glued to L3's **front** face, outer edge flush with the cover's. It covers the margins of the clear frame and the tongues (which are bent before it goes on). Its piece outlines are engraved on L3 to place them by. See §3, L4 border. |
+| **L4 border** (optional) | one tinted colour, 468MP on one side | a band `b` wide (default 1") round L3's outline | Jigsaw pieces glued to L3's **front** face, outer edge flush with the cover's. It covers the margins of the clear frame and the tongues (which are bent before it goes on). Its piece outlines are engraved on L3 to place them by. See §3, L4 border. |
 
 **Transfer tape.** Every part that is glued on is cut from a sheet with 3M adhesive transfer tape laminated to it before cutting, so it is peeled and stuck rather than glued. Each sheet in the materials panel names its tape (467MP, 2 mil = 0.05 mm; 468MP, 5 mil = 0.13 mm) and whether it is on one face or both, and the sheets taped differently are cut lists of their own:
-- **467MP on one side**: L2 (to L1) and the gap parts (into the pocket), and the L4 border pieces (to L3's front) on a taped version of the border's colour, which the materials list gains while the border is on (and loses when it is off or changes colour). The parts are drawn as seen from the front and their tape goes on the back, so these sheets are cut **taped face down**.
+- **467MP on one side**: L2 (to L1) and the gap parts (into the pocket), where the thin tape keeps the pocket depth true. The parts are drawn as seen from the front and their tape goes on the back, so these sheets are cut **taped face down**.
+- **468MP on one side**: the L4 border pieces (to L3's front), on a taped version of the border's colour, which the materials list gains while the border is on (and loses when it is off or changes colour). Nothing fits against the border, so its tape's thickness doesn't matter, and the thicker tape beds down over the glue lines and text engraved on L3 without trapping air, which would show through the tinted border. Cut **taped face down**, like the 467MP sheets.
 - **468MP on both sides**: the 3b strips, stuck to L3 in front and to 3c behind. So 3c is cut from a plain sheet and its lip, where L2 slides, has no tape on it. The two 5 mil layers are the slot's play (below).
 - L1, L3, 3c and the names' pieces are plain.
 
@@ -208,7 +209,7 @@ Internal math in mm (×1000 integer scale for Clipper). The UI shows inches by d
   - clear with 467MP on one side: L2 (with the gap parts in its pocket);
   - clear with 468MP on both sides: 3b strips;
   - one sheet set per piece color;
-  - the L4 border's colour with 467MP on one side: the border's pieces.
+  - the L4 border's colour with 468MP on one side: the border's pieces.
 - Each taped sheet's file name says its tape (`…-467mp-one-side.svg`, `…-468mp-both-sides.svg`), its cut-sheet view carries a badge, and `cut-list.txt` lists every sheet with its tape and parts.
 - **Materials panel** (page inputs, saved with the project):
   - laser bed size;

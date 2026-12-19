@@ -189,7 +189,7 @@ export const NOMINAL_EM = 100;
 
 export function defaultProject(): Project {
   return {
-    version: 3,
+    version: 4,
     names: [{ text: 'Olivia' }],
     font: { id: 'lilita-one', family: 'Lilita One', weight: 400, ext: true },
     tracking: -0.02,
@@ -251,8 +251,12 @@ export const TAPE_468: Stock = { id: 'clear-468', name: 'Clear', color: 'clear',
 /** The one adhesive sheet of versions 1 and 2, which carried every glued-on clear part. */
 const LEGACY_ADHESIVE: Stock = { id: 'clear-adhesive', name: 'Clear with adhesive', color: 'clear', clear: true, thickness: 3.0, w: 12 * IN, h: 12 * IN, qty: 2, forPieces: false, adhesive: true };
 
-/** The tape on the L4 border's sheet: glued to the cover's front. */
-export const BORDER_TAPE: Tape = { product: '467MP', sides: 1 };
+/**
+ * The tape on the L4 border's sheet: glued to the cover's front. Its thickness enters no fit, so it
+ * takes the thicker 468MP, which beds down over the glue lines and text engraved on L3 without
+ * trapping air (that shows through the tinted border) and holds the small pieces harder.
+ */
+export const BORDER_TAPE: Tape = { product: '468MP', sides: 1 };
 
 /** The taped version of tinted sheet `id` (the L4 border is cut from it), if the stock list has one. */
 export const adhesiveFor = (p: Project, id: string): Stock | undefined => p.materials.stock.find((s) => s.tape && s.of === id);
@@ -406,6 +410,13 @@ export function migrate(p: Partial<Project>): Project {
       if (plain) assign.s3c = plain.id;
     }
     p = { ...p, version: 3, materials: { ...m3, stock, assign } };
+  }
+  // Version 4: the L4 border's sheet moved from 467MP to 468MP on one side. One saved on the old default
+  // moves with it; a sheet given some other tape by hand keeps it.
+  const m4 = p.materials;
+  if (m4?.stock && (p.version ?? 1) < 4) {
+    const stock = m4.stock.map((s) => (s.of && s.tape?.product === '467MP' && s.tape.sides === 1 ? { ...s, tape: { ...BORDER_TAPE } } : s));
+    p = { ...p, version: 4, materials: { ...m4, stock } };
   }
   // Single colour mode used to take each name's colour from its ticks; a name ticked for just one keeps it.
   if (p.singleColor && p.colors && !p.colors.pick && p.materials?.stock) {
