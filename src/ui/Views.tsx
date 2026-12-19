@@ -3,7 +3,8 @@ import type { AcrylicScene } from './scene3d';
 import { design, hoverGap, hoverPiece, knoblessPieces, project, showDropped, showKnoblessPieces, showShortJoints, showThinNecks, smallPieces, status, thinNeckMin, thinNecks, update, view, type View } from '../state';
 import type { Connected, Design } from '../pipeline';
 import { minKnobJoint } from '../geom/piecing/knobs';
-import { borderStock, laidOutNames, nameChoices, nameColors, thicknessRules, type Project } from '../model';
+import { borderStock, laidOutNames, nameChoices, nameColors, stockLabel, thicknessRules, type Project } from '../model';
+import { tongueXs } from '../geom/frame';
 import type { Pt, Shape } from '../geom/types';
 import type { GapInfo } from '../geom/gaps';
 import { applyPlacement } from '../geom/nest';
@@ -1128,6 +1129,347 @@ export function ProofView() {
   );
 }
 
+/** What an assembly figure can draw: each part (or group of parts) of the build. */
+type AsmPart = 'L1' | 'L2' | 'gaps' | 'pieces' | 'L3' | 's3b' | 's3c' | 'tongues' | 'border' | 'holes';
+
+/**
+ * One step's figure: the parts built so far (`show`, faded) and the ones this step adds (`hi`).
+ * `back`: seen from the back (the cover lies front face down while its strips go on), so it is mirrored.
+ */
+function AsmFigure({ d, show, hi, back }: { d: Design; show: AsmPart[]; hi: AsmPart[]; back?: boolean }) {
+  const p = project.value;
+  const c = d.frame.cover;
+  const t = p.frame.tongue;
+  const CLEAR = '#dfeaf0';
+  const NEW = '#1f5fd6';
+  const layer = (k: AsmPart, el: preact.JSX.Element) =>
+    hi.includes(k) ? <g>{el}</g> : show.includes(k) ? <g opacity="0.3">{el}</g> : null;
+  const stroke = (k: AsmPart) => (hi.includes(k) ? { stroke: NEW, 'stroke-width': 0.6 } : { stroke: '#567', 'stroke-width': 0.35 });
+  const strips = (role: 's3b' | 's3c') =>
+    layer(
+      role,
+      <>
+        {['top', 'left', 'right'].map((side) => (
+          <P shapes={part(d, `${role}-${side}`)} fill={role === 's3b' ? '#c6dae6' : '#a9c4d6'} {...stroke(role)} />
+        ))}
+      </>,
+    );
+  const L3 = layer(
+    'L3',
+    <>
+      <P shapes={part(d, 'L3')} fill="#eef5f9" fill-opacity={back ? 1 : 0.2} {...stroke('L3')} />
+      <P shapes={d.partIndex['L3']?.engrave ?? []} fill="#2a6fdb" fill-opacity="0.75" />
+    </>,
+  );
+  const tongues = layer(
+    'tongues',
+    <>
+      {tongueXs(p, d.W).map((x) => (
+        <rect x={x - t.width / 2} y={d.H + t.tipGap} width={t.width} height={t.length} fill={LOCK} fill-opacity="0.55" stroke={LOCK} stroke-width="0.5" />
+      ))}
+    </>,
+  );
+  const border = d.border
+    ? layer(
+        'border',
+        <>
+          {d.pieces
+            .filter((pc) => pc.border)
+            .map((pc) => (
+              <P shapes={[pc.shape]} fill={stockColor(p, pc.color)} fill-opacity="0.85" {...stroke('border')} />
+            ))}
+        </>,
+      )
+    : null;
+  const holes = layer(
+    'holes',
+    <>
+      {d.frame.holes.map(({ x, y }) => (
+        <circle cx={x} cy={y} r={p.frame.holes.dia / 2 + 2.5} fill="none" stroke={LOCK} stroke-width="1" />
+      ))}
+    </>,
+  );
+  const body = back ? (
+    <>
+      {L3}
+      {strips('s3b')}
+      {strips('s3c')}
+      {tongues}
+    </>
+  ) : (
+    <>
+      {layer('L1', <P shapes={part(d, 'L1')} fill={CLEAR} {...stroke('L1')} />)}
+      {strips('s3c')}
+      {layer('L2', <P shapes={l2Frame(d)} fill={L2_FILL} {...stroke('L2')} />)}
+      {layer('gaps', <P shapes={(d.gaps ?? []).map((g) => g.shape)} fill={GAP_FILL} {...stroke('gaps')} />)}
+      {layer(
+        'pieces',
+        <>
+          {d.pieces
+            .filter((pc) => !pc.border)
+            .map((pc) => (
+              <P shapes={[pc.shape]} fill={stockColor(p, pc.color)} stroke="#333" stroke-width="0.3" />
+            ))}
+        </>,
+      )}
+      {strips('s3b')}
+      {L3}
+      {tongues}
+      {border}
+      {holes}
+    </>
+  );
+  return (
+    <svg class="asmfig" viewBox={coverBox(d, 4)}>
+      <g transform={back ? `translate(${2 * c.x + c.w} 0) scale(-1 1)` : undefined}>{body}</g>
+    </svg>
+  );
+}
+
+export function AssemblyView() {
+  const d = design.value as Connected;
+  const p = project.value;
+  const a = p.materials.assign;
+  const stock = (id: string) => p.materials.stock.find((s) => s.id === id);
+  const sheet = (id: string) => {
+    const s = stock(id);
+    return s ? stockLabel(s) : '—';
+  };
+  const tapeOf = (id: string) => stock(id)?.tape?.product;
+  const { overhang: o, strip: s } = p.frame;
+  const names = d.pieces.filter((pc) => !pc.border);
+  const bord = d.pieces.filter((pc) => pc.border);
+  const gaps = d.gaps ?? [];
+  const inPlace = a.gap === a.L2 ? gaps.filter((g) => g.inPocket).length : 0;
+  const counters = gaps.filter((g) => g.inLetter).length;
+  const nTongues = tongueXs(p, d.W).length;
+  const nHoles = d.frame.holes.length;
+  const engraved = p.engrave.some((e) => e.text.trim());
+  const borderId = borderStock(p);
+  const borderSheet = p.materials.stock.find((x) => x.of === borderId) ?? stock(borderId);
+  const byColour = [...names.reduce((m, pc) => m.set(pc.color, (m.get(pc.color) ?? 0) + 1), new Map<string, number>())];
+  const colourList = (list: [string, number][]) =>
+    list.map(([id, n], i) => (
+      <span>
+        {i > 0 && ', '}
+        <span class="swatch" style={{ background: stockColor(p, id) }} /> {n} {stock(id)?.name ?? '?'}
+      </span>
+    ));
+  const press = 'Lower it from one edge to the other so no air is trapped, then press it down firmly all over.';
+
+  const steps: { title: string; body: preact.ComponentChildren; fig?: preact.JSX.Element }[] = [
+    {
+      title: 'Get the parts ready',
+      body: (
+        <>
+          <p>
+            Weed every part out of its sheet and peel the masking film off both faces (a taped part keeps its tape liner until it is stuck down). Wipe off any dust: whatever is trapped
+            between the layers shows in the light.
+          </p>
+          <p>
+            The pieces were packed onto the sheets to cut them, so keep each colour together. The assembly map (<i>assembly-map.svg</i> in the export) or the Suncatcher tab shows where
+            each one goes. The figure shows the finished suncatcher from the front.
+          </p>
+        </>
+      ),
+      fig: <AsmFigure d={d} show={[]} hi={['L1', 'L2', 'gaps', 'pieces', 'L3', 's3b', 's3c', 'border']} />,
+    },
+    {
+      title: 'Stick the L2 frame onto the L1 backing',
+      body: (
+        <>
+          <p>
+            Lay L1 flat. Peel the {tapeOf(a.L2) ?? 'tape'} liner off the back of L2 and line it up on L1: top edges flush, centred, so L2 sticks out {fmtLen(o)} past L1 on each side.{' '}
+            {press}
+          </p>
+          <p>Then rub the exposed tape off the back of L2's overhang on both sides: it would drag on the cover's 3c lip when the body slides in.</p>
+        </>
+      ),
+      fig: <AsmFigure d={d} show={[]} hi={['L1', 'L2']} />,
+    },
+    ...(gaps.length
+      ? [
+          {
+            title: `Stick the ${gaps.length} gap part${gaps.length === 1 ? '' : 's'} into the pocket`,
+            body: (
+              <>
+                <p>
+                  The clear gap parts {gaps.length === 1 ? 'G1' : `G1–G${gaps.length}`} fill the name's holes: {gaps.length - counters} between letters and {counters} inside them
+                  (counters).
+                  {inPlace > 0 && ` ${inPlace === gaps.length ? 'They were' : `${inPlace} of them were`} cut in place from L2's pocket scrap: push them out of the letter-shaped scrap.`}
+                </p>
+                <p>
+                  Peel each one's {tapeOf(a.gap) ?? 'tape'} liner and stick it onto L1 in its own hole in the pocket. Press it down firmly so it sits flush with L2: the pieces push
+                  against its edges just as they do against the pocket wall.
+                </p>
+              </>
+            ),
+            fig: <AsmFigure d={d} show={['L1', 'L2']} hi={['gaps']} />,
+          },
+        ]
+      : []),
+    {
+      title: `Put the puzzle together (${names.length} pieces)`,
+      body: (
+        <>
+          <p>
+            Lay the pieces into the pocket ({colourList(byColour)}), working inward from the pocket wall and the gap parts. They are loose: do not glue them, the cover holds them in.
+          </p>
+          <p>
+            Every cut is proved unique, even with a piece flipped over, so each piece fits in only one place and only one way up. If one won't drop in flat, it is in the wrong place or
+            upside down.
+          </p>
+          {!d.pieceResult.lock.ok && <p class="err">Not every piece is locked (see the Proof tab): some can slide or turn in the pocket.</p>}
+        </>
+      ),
+      fig: <AsmFigure d={d} show={['L1', 'L2', 'gaps']} hi={['pieces']} />,
+    },
+    {
+      title: 'Stick the 3b strips onto the back of the cover',
+      body: (
+        <p>
+          Lay L3 front face down{engraved ? ' (the engraving then reads the right way round)' : ''}. Peel one liner off each 3b strip ({sheet(a.s3b)}) and stick it to L3: the top stop
+          along the top edge and the side strips along the left and right edges, each with its outer edges flush with the cover's. {press}
+        </p>
+      ),
+      fig: <AsmFigure d={d} back show={['L3']} hi={['s3b']} />,
+    },
+    {
+      title: 'Stick the 3c strips onto the 3b strips',
+      body: (
+        <>
+          <p>
+            Peel the 3b strips' other liner and lay the 3c strips on top, outer edges flush again: the top stop over 3b's top stop, the sides over 3b's sides.
+          </p>
+          <p>
+            3c's sides are {fmtLen(s + o)} wide to 3b's {fmtLen(s)}, so they reach {fmtLen(o)} further in. That lip is the back of the T-slot that L2's overhang slides in: keep it
+            clean and free of tape.
+          </p>
+        </>
+      ),
+      fig: <AsmFigure d={d} back show={['L3', 's3b']} hi={['s3c']} />,
+    },
+    ...(nTongues
+      ? [
+          {
+            title: `Bend the ${nTongues} tongue${nTongues === 1 ? '' : 's'}`,
+            body: (
+              <>
+                <p>
+                  The U-cut tongues in the cover's bottom strip are its spring catches. Warm each one along its root (the line between its two round relief holes) with a heat gun or
+                  strip heater until it just gives, bend it about 10° toward the back (the side with the strips), and hold it there until it cools. Don't overheat it: acrylic bubbles.
+                </p>
+                <p>{d.border ? 'Bend them now, before the border goes on over them.' : 'Bend them all the same amount, so they catch together.'}</p>
+              </>
+            ),
+            fig: <AsmFigure d={d} back show={['L3', 's3b', 's3c']} hi={['tongues']} />,
+          },
+        ]
+      : []),
+    ...(d.border
+      ? [
+          {
+            title: `Stick on the L4 border (${bord.length} pieces)`,
+            body: (
+              <>
+                <p>
+                  Turn the cover front face up. Each border piece's outline is engraved on it, right where the piece goes. Fit the border puzzle together beside it first: its cuts are
+                  proved unique too, so it goes together only one way.
+                </p>
+                <p>
+                  Then peel each piece's {borderSheet?.tape?.product ?? 'tape'} liner and stick it inside its outline, corners first, outer edges flush with the cover's. Press each down
+                  firmly so the tape beds down over the engraving.
+                  {nHoles > 0 && ' The holes in the corner pieces line up with the cover’s hanging holes.'}
+                </p>
+              </>
+            ),
+            fig: <AsmFigure d={d} show={['L3']} hi={['border']} />,
+          },
+        ]
+      : []),
+    {
+      title: 'Slide the body into the cover',
+      body: (
+        <>
+          <p>
+            Keep the body flat, pieces up, and hold the cover front face up over it. Slide the body's top edge into the open bottom of the cover, L2's overhang in the slot on each side,
+            and push it all the way up until its top edges stop against the crossbar.
+            {nTongues > 0 && ' The tongues ride over L2 and snap in behind its bottom edge as it seats.'}
+          </p>
+          {nTongues > 0 && <p>To open it again, push the tongue tips flat from behind and slide the body out.</p>}
+        </>
+      ),
+      fig: <AsmFigure d={d} show={['L1', 'L2', 'gaps', 'pieces']} hi={['L3', 's3b', 's3c', 'border']} />,
+    },
+    ...(nHoles
+      ? [
+          {
+            title: 'Hang it',
+            body: (
+              <p>
+                Thread a cord through the {nHoles === 2 ? 'two holes' : `${nHoles} holes`} at the top corners ({fmtLen(p.frame.holes.dia)}): they go through every layer, so while it hangs
+                the cord also pins the cover on. Hang it in a window that gets the sun.
+              </p>
+            ),
+            fig: <AsmFigure d={d} show={['L1', 'L2', 'gaps', 'pieces', 'L3', 's3b', 's3c', 'border']} hi={['holes']} />,
+          },
+        ]
+      : []),
+  ];
+
+  const parts: [string, number, preact.ComponentChildren][] = [
+    ['L1 backing', 1, sheet(a.L1)],
+    ['L2 frame', 1, sheet(a.L2)],
+    ...(gaps.length ? [['Gap parts', gaps.length, sheet(a.gap)] as [string, number, preact.ComponentChildren]] : []),
+    ['Pieces', names.length, colourList(byColour)],
+    ['L3 cover', 1, sheet(a.L3)],
+    ['3b strips (top stop, left, right)', 3, sheet(a.s3b)],
+    ['3c strips (top stop, left, right)', 3, sheet(a.s3c)],
+    ...(d.border ? [['L4 border pieces', bord.length, borderSheet ? stockLabel(borderSheet) : '—'] as [string, number, preact.ComponentChildren]] : []),
+  ];
+
+  return (
+    <div class="viewwrap assembly">
+      <h2>Assembly instructions</h2>
+      <h3>Parts</h3>
+      <table class="asmparts">
+        <thead>
+          <tr>
+            <th>Part</th>
+            <th>Qty</th>
+            <th>Cut from</th>
+          </tr>
+        </thead>
+        <tbody>
+          {parts.map(([label, n, from]) => (
+            <tr>
+              <td>{label}</td>
+              <td class="num">{n}</td>
+              <td>{from}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p class="small muted">
+        You also need a roller or a soft cloth to press the tape down{nTongues ? ', a heat gun or strip heater for the tongues' : ''}
+        {nHoles ? ' and a cord to hang it by' : ''}.
+      </p>
+      <h3>Steps</h3>
+      <ol class="asmsteps">
+        {steps.map((st) => (
+          <li class="asmstep">
+            <div class="asmtext">
+              <h4>{st.title}</h4>
+              {st.body}
+            </div>
+            {st.fig}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 function Building() {
   const st = status.value;
   return (
@@ -1159,6 +1501,7 @@ const TABS: Record<3 | 4 | 5, [View, string][]> = {
     ['layers', 'Layers'],
     ['sheets', 'Cut sheets'],
     ['proof', 'Proof'],
+    ['assembly', 'Assembly instructions'],
   ],
 };
 
@@ -1183,6 +1526,8 @@ export function Views() {
         return <SheetsView />;
       case 'proof':
         return <ProofView />;
+      case 'assembly':
+        return <AssemblyView />;
       default: {
         const mode = step === 3 ? 'connectors' : step === 4 ? 'colours' : 'overview';
         return <DesignView key={mode} mode={mode} />;

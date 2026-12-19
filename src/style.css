@@ -744,3 +744,48 @@ table.palette tr.off td.grow input {
 .thickrules li .small {
   margin-left: 1.2em;
 }
+.viewwrap.assembly {
+  padding: 12px 24px;
+  max-width: 1000px;
+}
+.viewwrap.assembly p {
+  margin: 4px 0 6px;
+}
+table.asmparts {
+  border-collapse: collapse;
+  margin-bottom: 6px;
+}
+table.asmparts th,
+table.asmparts td {
+  text-align: left;
+  padding: 3px 12px 3px 0;
+  border-bottom: 1px solid var(--line);
+}
+table.asmparts td.num {
+  text-align: right;
+}
+ol.asmsteps {
+  padding-left: 20px;
+  margin: 0;
+}
+li.asmstep {
+  padding: 10px 0 12px;
+  border-top: 1px solid var(--line);
+}
+li.asmstep::marker {
+  font-weight: 600;
+}
+li.asmstep > div.asmtext {
+  display: inline-block;
+  width: calc(100% - 300px);
+  vertical-align: top;
+}
+li.asmstep h4 {
+  margin: 0 0 4px;
+}
+svg.asmfig {
+  width: 280px;
+  margin-left: 16px;
+  vertical-align: top;
+  flex: none;
+}

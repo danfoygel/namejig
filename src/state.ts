@@ -355,6 +355,6 @@ export function download(data: BlobPart, name: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
-export type View = 'design' | 'suncatcher' | '3d' | 'layers' | 'sheets' | 'proof';
+export type View = 'design' | 'suncatcher' | '3d' | 'layers' | 'sheets' | 'proof' | 'assembly';
 /** The view on screen within steps 3 and 4. */
 export const view = signal<View>('design');
