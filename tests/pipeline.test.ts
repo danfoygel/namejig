@@ -240,6 +240,24 @@ describe('pipeline', () => {
     for (const g of d.gaps.filter((g) => g.inPocket)) expect(inner.gaps).toContainEqual(g.shape);
   });
 
+  it("puts L3's tongue slots and mounting holes on the red inside-cut layer, its outline on black", async () => {
+    const p = defaultProject();
+    const d = await computeDesign(p, () => {});
+    const files = exportFiles(d, p).filter((f) => f.name.startsWith('sheet-'));
+    // the sheet L3 is nested on, in the same order exportFiles numbers them
+    const sheets = d.nests.flatMap((ns) => ns.result.sheets.map((_, si) => ns.result.placements.filter((pl) => pl.sheet === si).map((pl) => pl.id)));
+    const svg = files[sheets.findIndex((ids) => ids.includes('L3'))].data;
+    const group = (id: string) => svg.match(new RegExp(`id="${id}"><path fill="none" stroke="([^"]+)" stroke-width="[^"]+" d="([^"]*)"`));
+    const inner = group('cut-inner')!,
+      outer = group('cut-outer')!;
+    expect(inner[1]).toBe('#FF0000');
+    expect(outer[1]).toBe('#000000');
+    // every hole in L3 (tongue slots, mounting holes) is a closed ring on the inner layer
+    const holes = d.partIndex.L3.region.reduce((n, s) => n + s.holes.length, 0);
+    expect(holes).toBeGreaterThanOrEqual(p.frame.tongue.count);
+    expect((inner[2].match(/Z/g) ?? []).length).toBeGreaterThanOrEqual(holes);
+  });
+
   it("cuts the gap parts in place from L2's pocket scrap when they share L2's stock", async () => {
     const p = defaultProject();
     p.names = [{ text: 'Peggy Lee' }];
@@ -260,6 +278,9 @@ describe('pipeline', () => {
     expect(d.nests.some((n) => n.stockId === 'clear-467')).toBe(false);
     const sheet = exportFiles(d, p).find((f) => f.name.startsWith('sheet-01'))!;
     expect(sheet.data).toContain('id="cut-inner"');
+    // inside cuts on their own layer colour, so they can be cut before the outlines
+    expect(sheet.data).toMatch(/id="cut-inner"><path fill="none" stroke="#FF0000"/);
+    expect(sheet.data).toMatch(/id="cut-outer"><path fill="none" stroke="#000000"/);
   });
 
   it("cuts L2's pocket scrap into one piece per name", async () => {

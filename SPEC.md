@@ -226,7 +226,8 @@ Internal math in mm (×1000 integer scale for Clipper). The UI shows inches by d
   - Suggest which clear sheet to use for which part.
 - **Nesting**: pieces are packed onto the stock sheets I entered (largest first, then offcuts), with free rotation, never beyond the bed size. Clear parts are nested the same way.
 - SVG in real units (`width="…in"`). Operations are separated by **LightBurn palette colors**, with a configurable mapping. Defaults:
-  - cut = black;
+  - cut, outlines = black;
+  - cut, inside a part (mounting holes, tongue slots, holes in a piece, the cuts through L2's pocket scrap) = red, so they can be cut first, while the part is still held by the sheet;
   - engrave (text, glue lines) = blue;
   - reference-only geometry (assembly outlines) = a color set to "don't output".
 - Download all as a ZIP, plus the assembly map and project.json.

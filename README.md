@@ -17,7 +17,7 @@ The design is built in five steps, walked in order with **Next**:
 5. **Frame & export**: frame, fit, sheets and engraving, then export.
 
 - **Export SVGs** gives one SVG per stock sheet, plus an assembly map and project.json.
-  - Colours: cut = black, engrave = blue.
+  - Colours: outline cut = black, inside cuts (holes, tongue slots, the pocket's scrap) = red, engrave = blue. Put the red layer above black in LightBurn's Cuts list so the insides are cut before the parts drop free.
   - Kerf is already baked in; turn LightBurn's kerf offset **off**.
 
 See [SPEC.md](SPEC.md) for the full design.

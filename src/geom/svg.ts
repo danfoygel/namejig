@@ -3,13 +3,17 @@ import type { Pt, Ring, Shape } from './types';
 import { ringArea } from './clip';
 
 export interface LayerColors {
+  /** outlines: what frees a part from the sheet */
   cut: string;
+  /** cuts inside a part (holes, tongue slots, the pocket's scrap): their own layer, so they go first */
+  inner: string;
   engrave: string;
   reference: string;
 }
 
 export const DEFAULT_COLORS: LayerColors = {
   cut: '#000000', // LightBurn 00
+  inner: '#FF0000', // LightBurn 02
   engrave: '#0000FF', // LightBurn 01
   reference: '#00E000', // LightBurn 03 (set to "don't output")
 };
@@ -33,7 +37,7 @@ export function shapesToD(ss: Shape[]): string {
 }
 
 export interface SvgItem {
-  /** closed cut rings; inner rings (holes) are emitted first so LightBurn cuts insides before outsides */
+  /** closed cut rings; their holes go on the inner layer (red), to be cut before the outlines (black) */
   cut: Shape[];
   /** closed cuts inside the part's holes, through the scrap they leave: cut first, with the holes */
   innerRings?: Ring[];
@@ -68,7 +72,7 @@ export function svgDocument(w: number, h: number, items: SvgItem[], colors: Laye
   if (title) out.push(`<title>${escapeXml(title)}</title>`);
   if (engrave.length)
     out.push(`<g id="engrave"><path fill="${colors.engrave}" fill-rule="evenodd" stroke="none" d="${engrave.join('')}"/></g>`);
-  if (inner.length) out.push(`<g id="cut-inner"><path fill="none" stroke="${colors.cut}" stroke-width="${sw}" d="${inner.join('')}"/></g>`);
+  if (inner.length) out.push(`<g id="cut-inner"><path fill="none" stroke="${colors.inner}" stroke-width="${sw}" d="${inner.join('')}"/></g>`);
   if (outer.length) out.push(`<g id="cut-outer"><path fill="none" stroke="${colors.cut}" stroke-width="${sw}" d="${outer.join('')}"/></g>`);
   if (ref.length) out.push(`<g id="reference"><path fill="none" stroke="${colors.reference}" stroke-width="${sw}" d="${ref.join('')}"/></g>`);
   out.push(`</svg>`);
