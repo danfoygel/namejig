@@ -761,6 +761,17 @@ function FrameStep() {
         </div>
         <Num label="Part spacing" unit="mm" value={p.materials.spacing} step={0.1} min={0.3} onChange={(v) => update((q) => void (q.materials.spacing = v))} />
         <table class="stock">
+          <colgroup>
+            <col />
+            <col class="c-colour" />
+            <col class="c-t" />
+            <col class="c-wh" />
+            <col class="c-wh" />
+            <col class="c-qty" />
+            <col class="c-pc" />
+            <col class="c-tape" />
+            <col class="c-x" />
+          </colgroup>
           <thead>
             <tr>
               <th>Sheet</th>

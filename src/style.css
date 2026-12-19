@@ -215,7 +215,7 @@ main {
   min-height: 0;
 }
 .sidebar {
-  width: 370px;
+  width: 420px;
   flex: none;
   overflow-y: auto;
   background: var(--panel);
@@ -361,8 +361,37 @@ main {
 }
 table.stock {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 11px;
+}
+/* fixed widths sized to their contents; the sheet name takes what's left */
+table.stock .c-colour {
+  width: 40px;
+}
+table.stock .c-t {
+  width: 36px;
+}
+table.stock .c-wh {
+  width: 48px;
+}
+table.stock .c-qty {
+  width: 30px;
+}
+table.stock .c-pc {
+  width: 22px;
+}
+table.stock .c-tape {
+  width: 88px;
+}
+table.stock .c-x {
+  width: 24px;
+}
+table.stock th {
+  white-space: nowrap;
+}
+table.stock td > * {
+  max-width: 100%;
 }
 table.stock th {
   text-align: left;
@@ -372,6 +401,16 @@ table.stock th {
 table.stock input {
   width: 100%;
   padding: 2px 3px;
+}
+/* the spinners would cover the digits in these narrow cells; arrow keys still step */
+table.stock input[type='number'] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+table.stock input[type='number']::-webkit-inner-spin-button,
+table.stock input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
 }
 table.stock input[type='color'] {
   width: 28px;
@@ -384,7 +423,7 @@ table.stock input[type='checkbox'] {
 table.stock select.tapesel {
   font-size: 11px;
   padding: 1px 0;
-  max-width: 92px;
+  width: 100%;
 }
 /* sheets that need transfer tape: one side and both sides told apart at a glance */
 .tape1 {
