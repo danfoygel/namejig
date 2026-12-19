@@ -785,6 +785,9 @@ function cutListText(sheets: string[], rules: ThicknessRule[]): string {
   return [
     'NameJig cut list',
     '',
+    'CUT ORDER: red lines are cuts inside a part (holes, tongue slots, the pocket scrap); black lines are',
+    'the outlines. Put the red layer above black in LightBurn so the insides are cut first.',
+    '',
     'THICKNESS RULES: measure every sheet with calipers before cutting. These must hold:',
     ...rules.flatMap((r) => [`  [${r.ok ? 'ok' : 'BROKEN'}] ${r.rule}`, `         ${r.why}`]),
     '',
