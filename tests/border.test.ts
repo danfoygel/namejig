@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultProject, syncAdhesiveSheets } from '../src/model';
-import { computeDesign } from '../src/pipeline';
-import { shapeArea, shapesArea, shapesBBox, intersect, rect } from '../src/geom/clip';
+import { computeDesign, TEXT_CLEAR } from '../src/pipeline';
+import { shapeArea, shapesArea, shapesBBox, intersect, rect, pointInShape, distToShapeBoundary } from '../src/geom/clip';
 
 describe('L4 border', () => {
   const project = () => {
@@ -104,14 +104,23 @@ describe('L4 border', () => {
     expect(glue.length).toBeGreaterThan(0);
     // the text stays on the text layer, alone
     expect(L3.engrave).toEqual(d.text);
-    // no glue line within 3 mm of either end of the text, across the band's full depth (the window's edge included)
+    // no glue line comes within TEXT_CLEAR of the box round the text (less the line's half width)
     const t = shapesBBox(d.text);
-    const c = d.frame.cover, b = p.border.width;
-    const patch = rect(t.minX - 2.9, c.y + c.h - b - 1, t.maxX - t.minX + 5.8, b + 1);
-    expect(shapesArea(intersect(glue, [patch]))).toBe(0);
-    // but they run on either side of it
-    expect(shapesArea(intersect(glue, [rect(c.x, c.y + c.h - b - 1, t.minX - 3.1 - c.x, b + 1)]))).toBeGreaterThan(0);
-    expect(shapesArea(intersect(glue, [rect(t.maxX + 3.1, c.y + c.h - b - 1, c.x + c.w - t.maxX - 3.1, b + 1)]))).toBeGreaterThan(0);
+    const m = TEXT_CLEAR - 0.25;
+    const zone = rect(t.minX - m, t.minY - m, t.maxX - t.minX + 2 * m, t.maxY - t.minY + 2 * m);
+    expect(shapesArea(intersect(glue, [zone]))).toBe(0);
+    // no piece's outline is cut short: a piece clear of the text has all of it (but near L3's own cut
+    // edges, where the lines stop); one near the text has none of its own
+    const l3 = L3.region[0];
+    const near = (s: { outer: { x: number; y: number }[] }) => shapesArea(intersect([{ outer: s.outer, holes: [] }], [rect(t.minX - TEXT_CLEAR, t.minY - TEXT_CLEAR, t.maxX - t.minX + 2 * TEXT_CLEAR, t.maxY - t.minY + 2 * TEXT_CLEAR)])) > 1e-6;
+    const band = d.pieces.filter((pc) => pc.border);
+    const cleared = band.filter((pc) => near(pc.shape));
+    expect(cleared.length).toBeGreaterThan(0);
+    for (const pc of band.filter((x) => !near(x.shape))) {
+      const pts = pc.shape.outer.filter((q) => pointInShape(q, l3) && distToShapeBoundary(q, l3) > 1.5);
+      expect(pts.length).toBeGreaterThan(0);
+      expect(pts.filter((q) => !glue.some((g) => pointInShape(q, g)))).toEqual([]);
+    }
   }, 120_000);
 
   it('cuts its pieces from the adhesive version of its colour', async () => {
