@@ -8,6 +8,8 @@ export interface LayerColors {
   /** cuts inside a part (holes, tongue slots, the pocket's scrap): their own layer, so they go first */
   inner: string;
   engrave: string;
+  /** engraved glue lines (where the L4 border pieces go): not the text's colour, so they get their own settings */
+  glue: string;
   reference: string;
 }
 
@@ -15,6 +17,7 @@ export const DEFAULT_COLORS: LayerColors = {
   cut: '#000000', // LightBurn 00
   inner: '#FF0000', // LightBurn 02
   engrave: '#0000FF', // LightBurn 01
+  glue: '#FF8000', // LightBurn 05
   reference: '#00E000', // LightBurn 03 (set to "don't output")
 };
 
@@ -44,6 +47,7 @@ export interface SvgItem {
   /** open cuts there (seams between pieces of scrap) */
   innerLines?: Pt[][];
   engrave: Shape[];
+  glue?: Shape[];
   reference?: Ring[];
   label?: string;
 }
@@ -52,6 +56,7 @@ export function svgDocument(w: number, h: number, items: SvgItem[], colors: Laye
   const inner: string[] = [];
   const outer: string[] = [];
   const engrave: string[] = [];
+  const glue: string[] = [];
   const ref: string[] = [];
   for (const it of items) {
     for (const r of it.innerRings ?? []) inner.push(ringToD(r));
@@ -61,6 +66,7 @@ export function svgDocument(w: number, h: number, items: SvgItem[], colors: Laye
       outer.push(ringToD(s.outer));
     }
     if (it.engrave.length) engrave.push(shapesToD(it.engrave));
+    if (it.glue?.length) glue.push(shapesToD(it.glue));
     for (const r of it.reference ?? []) ref.push(ringToD(r));
   }
   const sw = 0.05;
@@ -72,6 +78,7 @@ export function svgDocument(w: number, h: number, items: SvgItem[], colors: Laye
   if (title) out.push(`<title>${escapeXml(title)}</title>`);
   if (engrave.length)
     out.push(`<g id="engrave"><path fill="${colors.engrave}" fill-rule="evenodd" stroke="none" d="${engrave.join('')}"/></g>`);
+  if (glue.length) out.push(`<g id="engrave-glue"><path fill="${colors.glue}" fill-rule="evenodd" stroke="none" d="${glue.join('')}"/></g>`);
   if (inner.length) out.push(`<g id="cut-inner"><path fill="none" stroke="${colors.inner}" stroke-width="${sw}" d="${inner.join('')}"/></g>`);
   if (outer.length) out.push(`<g id="cut-outer"><path fill="none" stroke="${colors.cut}" stroke-width="${sw}" d="${outer.join('')}"/></g>`);
   if (ref.length) out.push(`<g id="reference"><path fill="none" stroke="${colors.reference}" stroke-width="${sw}" d="${ref.join('')}"/></g>`);

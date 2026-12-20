@@ -134,7 +134,7 @@ An optional frame of jigsaw pieces, `b` wide (a setting), glued round the front 
 - **Proof.** Its cuts are proved unique among themselves (any rotation, translation or flip), not against the names' cuts: its colour tells its pieces apart. So the names don't use the border's colour (it is greyed out for them in step 4) unless a name has no other ticked, which is warned about. The certificate counts the border's pieces and knobs.
 - **Lock rule.** The border is glued down, so both its edges count as walls and the lock rule is about the names.
 - **Colour.** Chosen in step 4 (default: the last piece colour); clicking a border piece steps it through the tinted sheets.
-- **Glue lines.** The outline of every border piece is engraved on L3 as a 0.4 mm line, on its front face (the face up when cut) as drawn, right where each piece goes. The lines stop 1 mm short of L3's own cut edges (outline, tongue slots, holes) and of the box round each line of text. The cut-sheet view shows the engraving.
+- **Glue lines.** The outline of every border piece is engraved on L3 as a 0.4 mm line, on its front face (the face up when cut) as drawn, right where each piece goes. The lines stop 1 mm short of L3's own cut edges (outline, tongue slots, holes). Round each line of text they leave a clear patch, the band's full depth across the text and 3 mm past each end, so no line (the window's edge included) runs over or beside it. They are engraved in orange, a layer of their own, apart from the blue text. The cut-sheet view shows the engraving.
 - Warnings when the band hides part of the name or of the top engraving (the band covers the frame's margins; widen them or narrow the border). The bottom engraving is meant to be under it.
 
 ### Lock rule (no piece can move into an empty space)
@@ -229,7 +229,8 @@ Internal math in mm (×1000 integer scale for Clipper). The UI shows inches by d
 - SVG in real units (`width="…in"`). Operations are separated by **LightBurn palette colors**, with a configurable mapping. Defaults:
   - cut, outlines = black;
   - cut, inside a part (mounting holes, tongue slots, holes in a piece, the cuts through L2's pocket scrap) = red, so they can be cut first, while the part is still held by the sheet;
-  - engrave (text, glue lines) = blue;
+  - engrave, text = blue;
+  - engrave, the L4 border's glue lines = orange (LightBurn 05), a layer of their own so they can be set apart from the text;
   - reference-only geometry (assembly outlines) = a color set to "don't output".
 - Download all as a ZIP, plus the assembly map and project.json.
 - Project state is saved to localStorage, with JSON export/import.

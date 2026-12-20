@@ -149,6 +149,9 @@ function NeckMark({ at, neck, color, fs, label }: { at: Pt; neck: number; color:
   );
 }
 
+/** The L4 border's glue lines engraved on L3: orange, like their laser layer, apart from the blue text. */
+const GLUE_LINE = '#e67e00';
+
 /** The engraving seen through the cover, drawn over the name. */
 function Overlay({ d }: { d: Design }) {
   // the text only (not the border's glue lines, which lie under its pieces), as seen from the front
@@ -1008,11 +1011,13 @@ export function SheetsView() {
                     );
                   }
                   const fill = st?.clear ? '#cfe0ea' : st?.color;
-                  // engraving (blue), as it goes to the laser
+                  // engraving as it goes to the laser: the text blue, the border's glue lines orange (a layer of their own)
                   const eng = pt.engrave.map((s) => ({ outer: s.outer.map(tf), holes: s.holes.map((h) => h.map(tf)) }));
+                  const glue = (pt.glue ?? []).map((s) => ({ outer: s.outer.map(tf), holes: s.holes.map((h) => h.map(tf)) }));
                   const part = (
                     <>
                       <P shapes={shp} fill={fill} fill-opacity="0.85" stroke="#222" stroke-width="0.35" />
+                      {glue.length > 0 && <P shapes={glue} fill={GLUE_LINE} />}
                       {eng.length > 0 && <P shapes={eng} fill="#3a6fd8" />}
                     </>
                   );
@@ -1158,6 +1163,7 @@ function AsmFigure({ d, show, hi, back }: { d: Design; show: AsmPart[]; hi: AsmP
     'L3',
     <>
       <P shapes={part(d, 'L3')} fill="#eef5f9" fill-opacity={back ? 1 : 0.2} {...stroke('L3')} />
+      <P shapes={d.partIndex['L3']?.glue ?? []} fill={GLUE_LINE} fill-opacity="0.85" />
       <P shapes={d.partIndex['L3']?.engrave ?? []} fill="#2a6fdb" fill-opacity="0.75" />
     </>,
   );
