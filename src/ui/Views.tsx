@@ -1459,7 +1459,7 @@ export function AssemblyView() {
         </tbody>
       </table>
       <p class="small muted">
-        You also need a hard rubber roller (or a cold roll laminator) to press the tape down{taped.length ? ', isopropyl alcohol and a tack cloth to clean the sheets before taping them' : ''}{nTongues ? ', a heat gun or strip heater for the tongues' : ''}
+        You also need a hard rubber roller (or a cold roll laminator) to press the tape down{taped.length ? ', nitrile gloves, a rubber hand blower, and lint-free wipes (such as Kimwipes) with isopropyl alcohol for any face that gets touched before taping' : ''}{nTongues ? ', a heat gun or strip heater for the tongues' : ''}
         {nHoles ? ' and a cord to hang it by' : ''}.
       </p>
       {taped.length > 0 && (
@@ -1471,12 +1471,18 @@ export function AssemblyView() {
           </p>
           <ul class="asmtips">
             <li>
-              Work somewhere clean, out of any draught. Peel the masking film off only the face being taped, wipe that face with isopropyl alcohol and a lint-free cloth, then go over it
-              with a tack cloth.
+              Wear nitrile gloves and work somewhere clean, out of any draught. The face under the masking film is already clean, so leave the film on until the tape goes down. Don't
+              wipe a clean face: wiping builds up static that pulls in dust.
             </li>
             <li>
-              Peel back just a few centimetres of liner and stick that edge down. Then roll toward the far edge in one direction, pulling the liner off just ahead of the roller. Don't
-              lay the whole sheet down at once.
+              If the face has been touched or smudged, clean it with isopropyl alcohol cut about half and half with water (70% rubbing alcohol is fine) on a lint-free lab wipe such as
+              a Kimwipe. Use the wipe damp, never dry, as dry paper scratches acrylic. Wipe in one direction with a fresh wipe each pass and let the face dry fully. Don't use a tack
+              cloth: its resin can weaken the bond and smear under the tape.
+            </li>
+            <li>
+              Peel back a few centimetres of the masking film and of the tape's liner and stick that edge down. Then roll toward the far edge in one direction, peeling the film and the
+              liner just ahead of the roller, so each bit of the face is bare for only seconds. Puff off any dust just before the tape touches with a rubber hand blower or an
+              anti-static brush. Don't lay the whole sheet down at once.
             </li>
             <li>Press hard and evenly. A cold roll laminator is best, then a hard rubber roller; a squeegee or cloth leaves air behind.</li>
             <li>Lay it dry. Soapy water, as used for window film, stops the tape from bonding.</li>
