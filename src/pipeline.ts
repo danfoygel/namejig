@@ -447,9 +447,9 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     // the border pieces' outlines, engraved on L3's front face (under the pieces) to glue them by
     const L3 = partIndex['L3'];
     const glue = cached(`boutline|${JSON.stringify([bKey, borderPairs, knobOpts, p.proof, p.frame, p.engrave, sil.W])}`, () =>
-      borderOutline(bpr.pieces, L3.region, lines.map((l) => mirrorX(l.shapes, sil.W))),
+      borderOutline(bpr.pieces, L3.region, lines.map((l) => mirrorX(l.shapes, sil.W)), border!.width),
     );
-    const withLines: Part = { ...L3, engrave: [...L3.engrave, ...glue] };
+    const withLines: Part = { ...L3, glue };
     frame.parts[frame.parts.indexOf(L3)] = withLines;
     partIndex['L3'] = withLines;
   }
@@ -676,11 +676,16 @@ function segView(runs: { hand: { seg: Segmentation; members: number[][]; applied
 /** Width of the engraved line along each L4 border piece's outline (mm). */
 export const BORDER_LINE = 0.4;
 
+/** How far the glue lines stay clear of each end of a line of text (mm). */
+const TEXT_CLEAR = 3;
+
 /**
  * The outlines of the border's pieces as thin engrave regions on L3's front face, under the pieces.
- * They stop 1 mm short of L3's own cut edges, where a line adds nothing, and of each line of text.
+ * They stop 1 mm short of L3's own cut edges, where a line adds nothing. Round each line of text they
+ * leave a clear patch, the band's full depth across it and `TEXT_CLEAR` past each end, so no line
+ * (the window's edge included) runs over or alongside the text.
  */
-function borderOutline(pieces: Shape[], l3: Shape[], text: Shape[][]): Shape[] {
+function borderOutline(pieces: Shape[], l3: Shape[], text: Shape[][], band: number): Shape[] {
   const h = BORDER_LINE / 2;
   const bands = pieces.flatMap((s) => {
     const o: Shape = { outer: s.outer, holes: [] };
@@ -688,7 +693,7 @@ function borderOutline(pieces: Shape[], l3: Shape[], text: Shape[][]): Shape[] {
   });
   const keep = text.map((t) => {
     const b = shapesBBox(t);
-    return rect(b.minX - 1, b.minY - 1, b.maxX - b.minX + 2, b.maxY - b.minY + 2);
+    return rect(b.minX - TEXT_CLEAR, b.minY - band - 1, b.maxX - b.minX + 2 * TEXT_CLEAR, b.maxY - b.minY + 2 * band + 2);
   });
   return difference(intersect(union(bands), offset(l3, -1)), keep);
 }
@@ -739,6 +744,7 @@ function placedItem(part: Part, pl: { rot: number; dx: number; dy: number }, ker
     innerRings: islands.flatMap((s) => [s.outer, ...s.holes]),
     innerLines: (part.inner?.seams ?? []).map((l) => l.map(tf)),
     engrave: tShapes(part.engrave),
+    glue: tShapes(part.glue ?? []),
     label: part.label,
   };
 }
@@ -787,6 +793,7 @@ function cutListText(sheets: string[], rules: ThicknessRule[]): string {
     '',
     'CUT ORDER: red lines are cuts inside a part (holes, tongue slots, the pocket scrap); black lines are',
     'the outlines. Put the red layer above black in LightBurn so the insides are cut first.',
+    'ENGRAVING: blue is the text; orange is the L4 border glue lines (a layer of its own, for its own settings).',
     '',
     'THICKNESS RULES: measure every sheet with calipers before cutting. These must hold:',
     ...rules.flatMap((r) => [`  [${r.ok ? 'ok' : 'BROKEN'}] ${r.rule}`, `         ${r.why}`]),

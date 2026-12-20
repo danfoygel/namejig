@@ -76,8 +76,10 @@ describe('L4 border', () => {
     expect(purple.result.placements.length).toBe(band.length);
     expect(d.partIndex[`P${names.length + 1}`].label).toMatch(/Border/);
     // the border pieces' outlines are engraved on L3: a 0.4 mm line along every cut and the window's
-    // edge (on its front face, under the pieces), stopping short of the cover's own cut edge
-    const lines = d.partIndex['L3'].engrave;
+    // edge (on its front face, under the pieces), stopping short of the cover's own cut edge. They are
+    // glue lines, on a layer of their own, apart from the (here empty) text
+    expect(d.partIndex['L3'].engrave).toEqual([]);
+    const lines = d.partIndex['L3'].glue!;
     const lineArea = shapesArea(lines);
     const window = 2 * (c.w - 2 * b + c.h - 2 * b);
     const cuts = r.border!.joints * b;
@@ -89,6 +91,27 @@ describe('L4 border', () => {
     // and the default design (no border) engraves nothing on L3
     const plain = await computeDesign(defaultProject(), () => {}, { stage: 3 });
     expect(plain.partIndex['L3'].engrave).toEqual([]);
+    expect(plain.partIndex['L3'].glue ?? []).toEqual([]);
+  }, 120_000);
+
+  it('keeps its glue lines clear of the bottom text, in a colour of their own', async () => {
+    const p = project();
+    p.engrave = [{ text: 'June 2026', size: 6, where: 'bottom' }];
+    const d = await computeDesign(p, () => {}, { stage: 3 });
+    expect(d.errors).toEqual([]);
+    const L3 = d.partIndex['L3'];
+    const glue = L3.glue!;
+    expect(glue.length).toBeGreaterThan(0);
+    // the text stays on the text layer, alone
+    expect(L3.engrave).toEqual(d.text);
+    // no glue line within 3 mm of either end of the text, across the band's full depth (the window's edge included)
+    const t = shapesBBox(d.text);
+    const c = d.frame.cover, b = p.border.width;
+    const patch = rect(t.minX - 2.9, c.y + c.h - b - 1, t.maxX - t.minX + 5.8, b + 1);
+    expect(shapesArea(intersect(glue, [patch]))).toBe(0);
+    // but they run on either side of it
+    expect(shapesArea(intersect(glue, [rect(c.x, c.y + c.h - b - 1, t.minX - 3.1 - c.x, b + 1)]))).toBeGreaterThan(0);
+    expect(shapesArea(intersect(glue, [rect(t.maxX + 3.1, c.y + c.h - b - 1, c.x + c.w - t.maxX - 3.1, b + 1)]))).toBeGreaterThan(0);
   }, 120_000);
 
   it('cuts its pieces from the adhesive version of its colour', async () => {

@@ -239,7 +239,7 @@ export function createScene(host: HTMLElement, init: SceneOpts): AcrylicScene {
     const front = layer(t1 + t2, 1);
     front.add(clearSlab(part('L3'), t3, 3));
     // engraving on the cover's front face (the text reads from the back; the bottom lines sit under the border); frosted white
-    const eng = d.partIndex['L3']?.engrave ?? [];
+    const eng = [...(d.partIndex['L3']?.engrave ?? []), ...(d.partIndex['L3']?.glue ?? [])];
     if (eng.length) {
       const eg = track(new THREE.ShapeGeometry(toShapes(eng), 4));
       const em = track(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9, transparent: true, opacity: 0.55, depthWrite: false, side: THREE.DoubleSide }));

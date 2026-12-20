@@ -18,6 +18,8 @@ export interface Part {
   region: Shape[];
   /** filled engrave regions */
   engrave: Shape[];
+  /** engraved glue lines (L3: the L4 border pieces' outlines), on a laser layer of their own, in another colour than the text */
+  glue?: Shape[];
   /** cut in place inside that part (its id), so it is not nested on its own */
   within?: string;
   /**
