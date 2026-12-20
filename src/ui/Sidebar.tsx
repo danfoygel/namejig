@@ -2,6 +2,7 @@ import { design, designBasis, goStep, knoblessPieces, project, showKnoblessPiece
 import { layoutScore, pieceBasis } from '../layouts';
 import { coloured, connected, type Coloured, type Connected } from '../pipeline';
 import { minKnobJoint } from '../geom/piecing/knobs';
+import { coverOverrun } from '../geom/frame';
 import { Len, Num, Section, Select, Slider, ThresholdToggle, fmtLen } from './controls';
 import { FontPicker } from './FontPicker';
 import { Thumb } from './svg';
@@ -375,8 +376,8 @@ function BorderControls() {
           />
           <PieceScatter border />
           <div class="muted small">
-            A corner piece at each corner, the sides cut across into pieces about {fmtLen(p.border.pieceSize)} long. It covers the cover’s outer {fmtLen(p.border.width)};
-            the tongues are bent before it is glued on.
+            A corner piece at each corner, the sides cut across into pieces about {fmtLen(p.border.pieceSize)} long. It covers the cover’s outer {fmtLen(p.border.width)}
+            {p.frame.tongue.on ? '; the tongues are bent before it is glued on.' : '.'}
           </div>
         </>
       )}
@@ -725,22 +726,33 @@ function FrameStep() {
           title="The outside corners of the gap parts, and of L2 where it meets the pocket, are rounded to this radius, so they have no sharp tips to snap off (0 keeps them sharp)"
         />
         <div class="label">Spring tongues</div>
-        <Num label="Count" value={p.frame.tongue.count} step={1} min={0} max={6} onChange={(v) => update((q) => void (q.frame.tongue.count = Math.round(v)))} />
-        <Len label="Width" value={p.frame.tongue.width} min={3} onChange={(v) => update((q) => void (q.frame.tongue.width = v))} />
-        <Len label="Length" value={p.frame.tongue.length} min={3} onChange={(v) => update((q) => void (q.frame.tongue.length = v))} />
-        <Num label="Slot" unit="mm" value={p.frame.tongue.slot} step={0.1} min={0.2} onChange={(v) => update((q) => void (q.frame.tongue.slot = v))} />
-        <Num
-          label="Relief hole"
-          unit="mm"
-          value={p.frame.tongue.relief}
-          step={0.1}
-          min={0}
-          onChange={(v) => update((q) => void (q.frame.tongue.relief = v))}
-          title="Diameter of the round hole that ends each slot at the tongue's root, so the flex can't start a crack at a square slot end (0 = none)"
-        />
-        <Len label="Root margin" value={p.frame.tongue.rootMargin} min={1} onChange={(v) => update((q) => void (q.frame.tongue.rootMargin = v))} />
-        <Num label="Tip gap" unit="mm" value={p.frame.tongue.tipGap} step={0.1} min={0} onChange={(v) => update((q) => void (q.frame.tongue.tipGap = v))} title="How far below L2's bottom edge the tongue tip sits when seated" />
-        <Len label="Inset" value={p.frame.tongue.inset} min={0} onChange={(v) => update((q) => void (q.frame.tongue.inset = v))} title="From the body's side edge to the outer edge of the outermost tongue; the middle of the strip between them holds the bottom engraving" />
+        <label class="field check" title="U-cut tongues in the cover's bottom strip, heat-bent to catch behind L2's bottom edge so the body can't slide out. Off, the cover has no slots and the body is held only by the slot's friction (and the cord through the hanging holes).">
+          <input type="checkbox" checked={p.frame.tongue.on} onChange={() => update((q) => void (q.frame.tongue.on = !q.frame.tongue.on))} />
+          Cut spring tongues in L3
+        </label>
+        {!p.frame.tongue.on && (
+          <div class="muted small">The cover keeps its {fmtLen(coverOverrun(p))} strip below the body, for the bottom engraving and the border.</div>
+        )}
+        {p.frame.tongue.on && (
+          <>
+            <Num label="Count" value={p.frame.tongue.count} step={1} min={0} max={6} onChange={(v) => update((q) => void (q.frame.tongue.count = Math.round(v)))} />
+            <Len label="Width" value={p.frame.tongue.width} min={3} onChange={(v) => update((q) => void (q.frame.tongue.width = v))} />
+            <Len label="Length" value={p.frame.tongue.length} min={3} onChange={(v) => update((q) => void (q.frame.tongue.length = v))} />
+            <Num label="Slot" unit="mm" value={p.frame.tongue.slot} step={0.1} min={0.2} onChange={(v) => update((q) => void (q.frame.tongue.slot = v))} />
+            <Num
+              label="Relief hole"
+              unit="mm"
+              value={p.frame.tongue.relief}
+              step={0.1}
+              min={0}
+              onChange={(v) => update((q) => void (q.frame.tongue.relief = v))}
+              title="Diameter of the round hole that ends each slot at the tongue's root, so the flex can't start a crack at a square slot end (0 = none)"
+            />
+            <Len label="Root margin" value={p.frame.tongue.rootMargin} min={1} onChange={(v) => update((q) => void (q.frame.tongue.rootMargin = v))} />
+            <Num label="Tip gap" unit="mm" value={p.frame.tongue.tipGap} step={0.1} min={0} onChange={(v) => update((q) => void (q.frame.tongue.tipGap = v))} title="How far below L2's bottom edge the tongue tip sits when seated" />
+            <Len label="Inset" value={p.frame.tongue.inset} min={0} onChange={(v) => update((q) => void (q.frame.tongue.inset = v))} title="From the body's side edge to the outer edge of the outermost tongue; the middle of the strip between them holds the bottom engraving" />
+          </>
+        )}
         <div class="label">Hanging holes (top corners)</div>
         <Len label="Diameter" value={p.frame.holes.dia} min={1} onChange={(v) => update((q) => void (q.frame.holes.dia = v))} />
         <Len label="Inset X" value={p.frame.holes.insetX} min={1} onChange={(v) => update((q) => void (q.frame.holes.insetX = v))} />

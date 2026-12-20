@@ -116,8 +116,9 @@ export interface Project {
     /**
      * inset: from the body's side edge to the outer edge of the outermost tongue (the tongues spread between).
      * relief: diameter (mm) of the round hole that ends each slot leg at the tongue's root, so the flex doesn't crack it there (0 = none).
+     * on: cut the tongues at all; off, the cover keeps its strip below the body (for the bottom engraving) but has no slots.
      */
-    tongue: { count: number; width: number; length: number; slot: number; relief: number; rootMargin: number; tipGap: number; inset: number };
+    tongue: { on: boolean; count: number; width: number; length: number; slot: number; relief: number; rootMargin: number; tipGap: number; inset: number };
     holes: { dia: number; insetX: number; insetY: number };
     /** narrowest neck of L2 that may hold up a part of the frame; parts hanging by a thinner one are cut away (0 = keep all) */
     minWeb: number;
@@ -204,7 +205,7 @@ export function defaultProject(): Project {
       overhang: 0.25 * IN,
       strip: 0.25 * IN,
       crossbar: 0.5 * IN,
-      tongue: { count: 2, width: 0.6 * IN, length: 0.9 * IN, slot: 1.2, relief: 2.5, rootMargin: 0.3 * IN, tipGap: 0.6, inset: TONGUE_INSET },
+      tongue: { on: true, count: 2, width: 0.6 * IN, length: 0.9 * IN, slot: 1.2, relief: 2.5, rootMargin: 0.3 * IN, tipGap: 0.6, inset: TONGUE_INSET },
       holes: { dia: 0.16 * IN, insetX: 0.3 * IN, insetY: 0.3 * IN },
       minWeb: 3,
       cornerRadius: 1,

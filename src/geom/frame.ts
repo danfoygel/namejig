@@ -229,7 +229,10 @@ export function scrapCuts(p: Project, W: number, H: number, names: Shape[][], l2
   return { gaps, seams };
 }
 
-/** How far the cover runs past the body's bottom edge: the strip holding the tongues (and the bottom engraving). */
+/**
+ * How far the cover runs past the body's bottom edge: the strip holding the tongues (and the bottom engraving).
+ * It keeps its size with the tongues off, so turning them off or on doesn't move the engraving or the L4 border.
+ */
 export function coverOverrun(p: Project): number {
   const t = p.frame.tongue;
   return t.tipGap + t.length + t.rootMargin;
@@ -241,7 +244,7 @@ export function coverOverrun(p: Project): number {
  */
 export function tongueXs(p: Project, W: number): number[] {
   const t = p.frame.tongue;
-  if (t.count < 1) return [];
+  if (!t.on || t.count < 1) return [];
   const a = t.inset + t.width / 2,
     b = W - t.inset - t.width / 2;
   if (t.count === 1 || b <= a) return Array.from({ length: t.count }, (_, i) => (W * (i + 1)) / (t.count + 1));

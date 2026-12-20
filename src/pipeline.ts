@@ -337,7 +337,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
     const reach = t.width / 2 + Math.max(t.slot, t.relief > 0 ? Math.max(t.relief, t.slot) : 0) + 1;
     if (tongueXs(p, sil.W).some((x) => tb.minX < x + reach && tb.maxX > x - reach))
       warnings.push('The engraving runs into a spring tongue: move the tongues out (Spring tongues → Inset), or make the text smaller or shorter.');
-    if (tb.minY < sil.H + 1 || tb.maxY > sil.H + coverOverrun(p) - 1) warnings.push('The engraving is taller than the strip below the body: make the text smaller, or the tongues longer.');
+    if (tb.minY < sil.H + 1 || tb.maxY > sil.H + coverOverrun(p) - 1) warnings.push(`The engraving is taller than the strip below the body: make the text smaller${t.on ? ', or the tongues longer' : ''}.`);
   }
   const partIndex: Record<string, Part> = {};
   for (const part of frame.parts) partIndex[part.id] = part;
@@ -605,7 +605,7 @@ export async function computeDesign(p: Project, progress: Progress = () => {}, o
   if (design.gaps.length && !stock(a.gap)) errors.push('No stock assigned for the gap parts.');
   const tg = p.frame.tongue;
   const reliefR = tg.relief > 0 ? Math.max(tg.relief, tg.slot) / 2 : 0;
-  if (tg.count > 0 && reliefR + 1.5 > tg.rootMargin)
+  if (tg.on && tg.count > 0 && reliefR + 1.5 > tg.rootMargin)
     warnings.push(`The tongues' relief holes (${tg.relief} mm) leave under 1.5 mm of cover below them: make the root margin bigger or the holes smaller.`);
 
   // nesting per stock
