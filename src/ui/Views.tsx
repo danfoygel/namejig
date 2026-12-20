@@ -3,7 +3,7 @@ import type { AcrylicScene } from './scene3d';
 import { design, hoverGap, hoverPiece, knoblessPieces, project, showDropped, showKnoblessPieces, showShortJoints, showThinNecks, smallPieces, status, thinNeckMin, thinNecks, update, view, type View } from '../state';
 import type { Connected, Design } from '../pipeline';
 import { minKnobJoint } from '../geom/piecing/knobs';
-import { borderStock, laidOutNames, nameChoices, nameColors, stockLabel, thicknessRules, type Project } from '../model';
+import { borderStock, laidOutNames, nameChoices, nameColors, stockLabel, tapeText, thicknessRules, type Project } from '../model';
 import { tongueXs } from '../geom/frame';
 import type { Pt, Shape } from '../geom/types';
 import type { GapInfo } from '../geom/gaps';
@@ -1256,6 +1256,8 @@ export function AssemblyView() {
       </span>
     ));
   const press = 'Lower it from one edge to the other so no air is trapped, then press it down firmly all over.';
+  const tapedIds = [a.L2, ...(gaps.length ? [a.gap] : []), a.s3b, ...(d.border && borderSheet ? [borderSheet.id] : [])];
+  const taped = [...new Set(tapedIds)].map(stock).filter((x) => x?.tape) as NonNullable<ReturnType<typeof stock>>[];
 
   const steps: { title: string; body: preact.ComponentChildren; fig?: preact.JSX.Element }[] = [
     {
@@ -1451,9 +1453,36 @@ export function AssemblyView() {
         </tbody>
       </table>
       <p class="small muted">
-        You also need a roller or a soft cloth to press the tape down{nTongues ? ', a heat gun or strip heater for the tongues' : ''}
+        You also need a hard rubber roller (or a cold roll laminator) to press the tape down{taped.length ? ', isopropyl alcohol and a tack cloth to clean the sheets before taping them' : ''}{nTongues ? ', a heat gun or strip heater for the tongues' : ''}
         {nHoles ? ' and a cord to hang it by' : ''}.
       </p>
+      {taped.length > 0 && (
+        <>
+          <h3>Laminating the tape</h3>
+          <p>
+            The tape goes on before the sheets are cut: {taped.map((x, i) => `${i ? '; ' : ''}${x.name} (${tapeText(x.tape!)})`)}. Transfer tape isn't optically clear, and any dust or air trapped under it
+            shows as a cloudy, wavy haze when the light comes through, so lay it carefully.
+          </p>
+          <ul class="asmtips">
+            <li>
+              Work somewhere clean, out of any draught. Peel the masking film off only the face being taped, wipe that face with isopropyl alcohol and a lint-free cloth, then go over it
+              with a tack cloth.
+            </li>
+            <li>
+              Peel back just a few centimetres of liner and stick that edge down. Then roll toward the far edge in one direction, pulling the liner off just ahead of the roller. Don't
+              lay the whole sheet down at once.
+            </li>
+            <li>Press hard and evenly. A cold roll laminator is best, then a hard rubber roller; a squeegee or cloth leaves air behind.</li>
+            <li>Lay it dry. Soapy water, as used for window film, stops the tape from bonding.</li>
+          </ul>
+          <p>
+            <b>If a joint comes out hazy:</b> give it 1–3 days, as the adhesive keeps flowing into the surface and some of the haze clears by itself. To help it, warm the part gently
+            (a hair dryer, no hotter than about 50–60 °C: laser-cut acrylic warps or crazes if it gets hotter) and roll it hard, or clamp it between flat boards overnight. Trapped dust
+            won't clear.
+            {d.border && ' Silvery lines along the engraving under the border are air left in the grooves: press harder along them while the part is warm.'}
+          </p>
+        </>
+      )}
       <h3>Steps</h3>
       <ol class="asmsteps">
         {steps.map((st) => (

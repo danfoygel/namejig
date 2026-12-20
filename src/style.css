@@ -751,6 +751,13 @@ table.palette tr.off td.grow input {
 .viewwrap.assembly p {
   margin: 4px 0 6px;
 }
+ul.asmtips {
+  margin: 4px 0 6px;
+  padding-left: 20px;
+}
+ul.asmtips li {
+  margin: 2px 0;
+}
 table.asmparts {
   border-collapse: collapse;
   margin-bottom: 6px;
